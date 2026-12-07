@@ -54,7 +54,7 @@ class RecordingBar(
 
     private var startedAt = SystemClock.uptimeMillis()
 
-    private val halo = 0xF2FFFFFF.toInt()
+    private val halo = Glass.HALO
     private val arrowPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Glass.ICON
@@ -88,7 +88,7 @@ class RecordingBar(
         setBackgroundColor(Color.TRANSPARENT)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         // Shadow layers under shapes need a software layer on older systems.
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
     fun restart() {

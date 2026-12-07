@@ -57,9 +57,22 @@ internal fun BrainAboutEditor(
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf(about.orEmpty()) }
     // What is dictated into this page goes in as spoken: the Brain would shorten or translate it.
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        Brain.plainTakes = true
-        onDispose { Brain.plainTakes = false }
+    // Only while the page is in front: left open in the background, it must not hold the Brain off.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> Brain.plainTakes = true
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> Brain.plainTakes = false
+                    else -> Unit
+                }
+            }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            Brain.plainTakes = false
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {

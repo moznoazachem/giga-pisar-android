@@ -43,7 +43,7 @@ class LockBadge(
             invalidate()
         }
 
-    private val halo = 0xF2FFFFFF.toInt()
+    private val halo = Glass.HALO
     private val icon =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Glass.ICON
@@ -71,8 +71,8 @@ class LockBadge(
     init {
         setBackgroundColor(Color.TRANSPARENT)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        // Shadow layers under shapes need a software layer on older systems.
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        // Shadow layers under shapes need a software layer on older systems; newer ones draw them on the GPU.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -100,7 +100,8 @@ class LockBadge(
             canvas.drawLine(cx - a, y - dir * a * 0.5f, cx, y + dir * a * 0.5f, arrow)
             canvas.drawLine(cx, y + dir * a * 0.5f, cx + a, y - dir * a * 0.5f, arrow)
         }
-        if (isAttachedToWindow && visibility == VISIBLE && alpha > 0f && !locked) postInvalidateOnAnimation()
+        // The wave runs while the lock is on screen (it fades in from alpha 0) and not yet locked.
+        if (isAttachedToWindow && visibility == VISIBLE && !locked) postInvalidateOnAnimation()
     }
 
     private fun drawLock(

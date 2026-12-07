@@ -7,8 +7,8 @@ plugins {
     id("com.diffplug.spotless")
 }
 
-val appVersionName = "0.2.18-test18"
-val appVersionCode = 54
+val appVersionName = "0.2.18-test20"
+val appVersionCode = 56
 
 val localProperties =
     Properties().apply {

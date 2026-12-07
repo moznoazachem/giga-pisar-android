@@ -351,20 +351,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 }
         }
 
-        serviceScope.launch {
-            SettingsRepository
-                .fabEdgeHandle(this@GigaPisarAccessibilityService)
-                // The clear drop has no edge mode: it stays whole on the screen (Panda's call).
-                .collectLatest { enabled -> overlay.edgeHandle = enabled && !ru.gigapisar.overlay.RecordingButton.GLASS }
-        }
-
-        // The button thrown into a screen edge, or pulled back out of it: the switch follows.
-        overlay.onTick = ::buzz
-        overlay.onTuckedChange = { tucked ->
-            serviceScope.launch {
-                SettingsRepository.setFabEdgeHandle(this@GigaPisarAccessibilityService, tucked)
-            }
-        }
+        // The button has no edge mode any more: it stays whole on the screen. Whoever had it on
+        // gets the button back where it was last left on the screen.
+        serviceScope.launch { SettingsRepository.setFabEdgeHandle(this@GigaPisarAccessibilityService, false) }
 
         serviceScope.launch {
             SettingsRepository
@@ -676,6 +665,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 !onLockScreen()
 
         overlay.setButtonVisible(shouldShow)
+        // The choices belong to the take in this field: gone with the button, or in another app.
+        if (overlay.choicesShown) {
+            val front = if (shouldShow) activePackage() else null
+            if (!shouldShow || (front != null && front != takePackage)) hideTakeChoices()
+        }
 
         val now = SystemClock.elapsedRealtime()
         if (now - modelCheckedAt > 3000) {
@@ -1040,14 +1034,6 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         // A short take is fine as dictated: no request, no wait. A command always runs.
         // A translation is wanted however short the take is.
         if (parsed == null && settings.lower != TakeEdit.TRANSLATE && Brain.tooShortToEdit(body, settings.skipShort)) return BrainOutcome(text)
-        val started = SystemClock.elapsedRealtime()
-        // Timing only, never the words.
-        fun logged(result: String) =
-            android.util.Log.i(
-                "GigaPisar",
-                "brain ${target.provider.id} ${target.model}, ${parsed?.let { "command" } ?: settings.lower.name}: " +
-                    "$result in ${SystemClock.elapsedRealtime() - started} ms, ${body.length} chars",
-            )
         return try {
             val answer =
                 Brain.transform(
@@ -1061,13 +1047,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     settings.lowerLanguage.takeIf { settings.lower == TakeEdit.TRANSLATE },
                     settings.translateShort,
                 )
-            logged("ok")
             BrainOutcome(answer, original = body.takeIf { it != answer }, label = if (parsed == null) label(settings.lower) else R.string.brain_swapped_edited)
         } catch (error: BrainException) {
-            logged("failed")
             BrainOutcome(body, failure = error.message ?: "")
         } catch (error: Exception) {
-            logged("failed ${error.javaClass.simpleName}")
             BrainOutcome(body, failure = ui().getString(R.string.brain_failed_unknown))
         }
     }
@@ -1602,6 +1585,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             }
         if (edit == null) {
             hideTakeChoices()
+            // Only into the chat the take went to: another app or chat in front gets nothing sent.
+            if (takePackage == null || takePackage != activePackage() || onLockScreen() || findFocusedEditable() == null) return
             sendArmedUntil = 0L
             brainArmedUntil = 0L
             if (performSend()) {

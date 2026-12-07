@@ -34,8 +34,6 @@ class RecordingButton(
         /** The circle is drawn on a 43 dp radius and scaled: small at rest, a little bigger in use. */
         const val IDLE_RADIUS_DP = 22f
 
-        /** The button at rest is a clear drop of glass instead of the blue circle. */
-        const val GLASS = true
 
         const val ACTIVE_RADIUS_DP = 29f
 
@@ -176,13 +174,12 @@ class RecordingButton(
     private val lockDistance get() = LOCK_DISTANCE_DP * density * gestureScale(sizeScale)
     private val cancelDistance get() = CANCEL_DISTANCE_DP * density * gestureScale(sizeScale)
 
-    private val paint =
-        Paint(Paint.ANTI_ALIAS_FLAG)
-
+    /** The microphone and the tick: blue with a light halo, to read on the clear drop. */
     private val iconPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = Glass.ICON
             style = Paint.Style.FILL
+            setShadowLayer(3f * density, 0f, 0f, Glass.HALO)
         }
 
     private val circleRadius = CIRCLE_RADIUS_DP * density
@@ -217,10 +214,8 @@ class RecordingButton(
             style = Paint.Style.STROKE
             strokeWidth = 3f * density
             strokeCap = Paint.Cap.ROUND
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
         }
-
-    private var idleShader: Shader? = null
 
     /** At rest the button is a drop of clear glass: a rim, a highlight on top, a glint below. */
     private val dropFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AFFFFFF }
@@ -234,15 +229,16 @@ class RecordingButton(
         color = 0x2E1A3D7A
     }
     private val dropHighlight = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ovalRect = RectF()
     private val dropGlint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** How long the recording has run, under the button, in its blue with a light halo. */
     private val timePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setShadowLayer(2.5f * density, 0f, 0f, 0xF2FFFFFF.toInt())
+            setShadowLayer(2.5f * density, 0f, 0f, Glass.HALO)
         }
     private var smoothLevel = 0f
     private var animationStart = 0L
@@ -291,8 +287,6 @@ class RecordingButton(
     private var gooTarget = 0f
     private var dropFrameAt = 0L
     private var dropRunning = false
-    private val gooPath = android.graphics.Path()
-    private val gooPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** Far enough behind the edge that neither the circle nor its shadow shows. */
     val hiddenReach: Float
@@ -379,34 +373,6 @@ class RecordingButton(
         }
     }
 
-    /** The drop between the edge of the window and the circle at [cx]; [radius] is the circle's. */
-    private fun drawGoo(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        alpha: Int,
-    ) {
-        val edge = if (stickSide > 0) width.toFloat() else 0f
-        val inward = if (stickSide > 0) -1f else 1f
-        val gap = abs(edge - cx)
-        val far = (gooReach - radius).coerceAtLeast(1f)
-        val stretch = ((gap - radius) / far).coerceIn(0f, 1f)
-        // Wide where it leaves the edge, thinner the further the circle is pulled.
-        val base = radius * (1f - 0.42f * stretch) * goo
-        val waist = radius * (0.88f - 0.62f * stretch) * goo
-        gooPath.rewind()
-        gooPath.moveTo(edge, cy - base)
-        gooPath.cubicTo(edge + inward * gap * 0.45f, cy - waist, cx - inward * gap * 0.5f, cy - radius, cx, cy - radius)
-        gooPath.lineTo(cx, cy + radius)
-        gooPath.cubicTo(cx - inward * gap * 0.5f, cy + radius, edge + inward * gap * 0.45f, cy + waist, edge, cy + base)
-        gooPath.close()
-        // The circle's gradient runs light to deep from left to right: the neck takes the near end.
-        gooPaint.color = if (stickSide > 0) 0xFF1B9BD0.toInt() else 0xFF4FC3E4.toInt()
-        gooPaint.alpha = alpha
-        canvas.drawPath(gooPath, gooPaint)
-    }
-
     private fun animateShape(
         to: Float,
         delay: Long = 0L,
@@ -440,10 +406,11 @@ class RecordingButton(
 
     private val strokePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = Glass.ICON
             style = Paint.Style.STROKE
             strokeWidth = 3f * density
             strokeCap = Paint.Cap.ROUND
+            setShadowLayer(3f * density, 0f, 0f, Glass.HALO)
         }
 
     init {
@@ -705,17 +672,6 @@ class RecordingButton(
         super.onSizeChanged(w, h, oldw, oldh)
         val c = w / 2f
         val r = circleRadius
-        // Turquoise blue: light cyan to deep blue.
-        idleShader =
-            LinearGradient(
-                c - r,
-                c - r,
-                c + r,
-                c + r,
-                intArrayOf(0xFF7FE3F0.toInt(), 0xFF1FA3D6.toInt(), 0xFF0B6FA8.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
         // The drop: a faint blue deep inside, light caught at the top and the bottom.
         dropTint.shader =
             RadialGradient(c, c + r * 0.55f, r * 1.1f, intArrayOf(0x2A3D7CF7, 0x003D7CF7), null, Shader.TileMode.CLAMP)
@@ -748,10 +704,6 @@ class RecordingButton(
         canvas.save()
         if (stickSide != 0) {
             val cx = if (stickSide > 0) width - reach else reach
-            if (goo > 0f && reach > -r * k) {
-                // The clear drop has no neck to the edge: it just meets the edge and goes in.
-                if (!GLASS) drawGoo(canvas, cx, c, r * k, alpha)
-            }
             canvas.translate(cx - c, 0f)
         }
         canvas.save()
@@ -759,55 +711,29 @@ class RecordingButton(
         val t = (SystemClock.uptimeMillis() - animationStart).toFloat()
 
         if (state == State.RECORDING) {
-            // Glow that follows the voice, on the same dB scale as the pill. The button stays blue.
+            // Glow that follows the voice, on the same dB scale as the pill.
             val raw = level()
             val loud = raw.coerceIn(0f, 1f)
             smoothLevel += (loud - smoothLevel) * 0.3f
             effectPaint.style = Paint.Style.FILL
-            if (GLASS) {
-                // On glass: a faint clear swell and rings of glass spreading out, like on water.
-                effectPaint.color = ((0x30 * live).toInt() shl 24) or 0xFFFFFF
-                canvas.drawCircle(c, c, r * (1.08f + 0.3f * smoothLevel), effectPaint)
-                for (i in 0..1) {
-                    val p = ((t / RING_PERIOD_MS) + i * 0.5f) % 1f
-                    val strength = (0.35f + 0.65f * smoothLevel) * (1f - p) * live
-                    val rr = r * (1f + 0.34f * p)
-                    effectPaint.style = Paint.Style.STROKE
-                    effectPaint.strokeWidth = 4f * density
-                    effectPaint.color = ((strength * 0xE0).toInt() shl 24) or 0xFFFFFF
-                    canvas.drawCircle(c, c, rr, effectPaint)
-                    effectPaint.strokeWidth = 1.2f * density
-                    effectPaint.color = ((strength * 0x50).toInt() shl 24) or 0x2F6BE8
-                    canvas.drawCircle(c, c, rr + 2.6f * density, effectPaint)
-                }
-            } else {
-                effectPaint.color = ((0x38 * live).toInt() shl 24) or 0x1FA3D6
-                canvas.drawCircle(c, c, r * (1.08f + 0.3f * smoothLevel), effectPaint)
-
-                // Two halos spreading out from the button, brighter while speaking.
+            // On glass: a faint clear swell and rings of glass spreading out, like on water.
+            effectPaint.color = ((0x30 * live).toInt() shl 24) or 0xFFFFFF
+            canvas.drawCircle(c, c, r * (1.08f + 0.3f * smoothLevel), effectPaint)
+            for (i in 0..1) {
+                val p = ((t / RING_PERIOD_MS) + i * 0.5f) % 1f
+                val strength = (0.35f + 0.65f * smoothLevel) * (1f - p) * live
+                val rr = r * (1f + 0.34f * p)
                 effectPaint.style = Paint.Style.STROKE
                 effectPaint.strokeWidth = 4f * density
-                for (i in 0..1) {
-                    val p = ((t / RING_PERIOD_MS) + i * 0.5f) % 1f
-                    val strength = 0.2f + 0.6f * smoothLevel
-                    effectPaint.color = ((strength * (1f - p) * live * 255).toInt() shl 24) or 0x1FA3D6
-                    canvas.drawCircle(c, c, r * (1f + 0.34f * p), effectPaint)
-                }
+                effectPaint.color = ((strength * 0xE0).toInt() shl 24) or 0xFFFFFF
+                canvas.drawCircle(c, c, rr, effectPaint)
+                effectPaint.strokeWidth = 1.2f * density
+                effectPaint.color = ((strength * 0x50).toInt() shl 24) or 0x2F6BE8
+                canvas.drawCircle(c, c, rr + 2.6f * density, effectPaint)
             }
         }
 
-        val glass = GLASS
-        if (glass) {
-            drawDrop(canvas, c, r, k, alpha)
-        } else {
-            // A drop joined to the edge casts no shadow of its own.
-            shadowPaint.alpha = if (stickSide != 0) (alpha * (1f - goo)).toInt() else alpha
-            canvas.drawCircle(c, c + 5 * density, r * 1.28f, shadowPaint)
-            paint.shader = idleShader
-            paint.alpha = alpha
-            canvas.drawCircle(c, c, r, paint)
-        }
-        setIconStyle(glass)
+        drawDrop(canvas, c, r, k, alpha)
 
         when (state) {
             State.RECORDING ->
@@ -861,27 +787,17 @@ class RecordingButton(
         dropTint.alpha = alpha
         canvas.drawCircle(c, c, r, dropTint)
         dropHighlight.alpha = alpha
-        canvas.drawOval(RectF(c - r * 0.56f, c - r + 2.5f * dp, c + r * 0.56f, c - r * 0.38f), dropHighlight)
+        ovalRect.set(c - r * 0.56f, c - r + 2.5f * dp, c + r * 0.56f, c - r * 0.38f)
+        canvas.drawOval(ovalRect, dropHighlight)
         dropGlint.alpha = alpha
-        canvas.drawOval(RectF(c - r * 0.42f, c + r * 0.72f, c + r * 0.42f, c + r - 1.5f * dp), dropGlint)
+        ovalRect.set(c - r * 0.42f, c + r * 0.72f, c + r * 0.42f, c + r - 1.5f * dp)
+        canvas.drawOval(ovalRect, dropGlint)
         dropEdge.strokeWidth = 1f * dp
         dropEdge.alpha = 0x2E * alpha / 255
         canvas.drawCircle(c, c, r - 0.5f * dp, dropEdge)
         dropRim.strokeWidth = 1.3f * dp
         dropRim.alpha = 0xC8 * alpha / 255
         canvas.drawCircle(c, c, r - 1.4f * dp, dropRim)
-    }
-
-    /** On the clear drop the microphone is blue with a light halo; on the blue button, white. */
-    private fun setIconStyle(glass: Boolean) {
-        val color = if (glass) Glass.ICON else Color.WHITE
-        if (iconPaint.color or 0xFF000000.toInt() == color or 0xFF000000.toInt()) return
-        for (p in arrayOf(iconPaint, strokePaint)) {
-            val a = p.alpha
-            p.color = color
-            p.alpha = a
-            if (glass) p.setShadowLayer(3f * density, 0f, 0f, 0xF2FFFFFF.toInt()) else p.clearShadowLayer()
-        }
     }
 
     /** Hands-free: a tap on the button now ends the recording and inserts the text. */

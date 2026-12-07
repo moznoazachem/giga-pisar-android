@@ -191,9 +191,6 @@ internal fun SettingsList(
                 if (virtualButtonVisible) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Group {
-                        if (!ru.gigapisar.overlay.RecordingButton.GLASS) {
-                            switch(R.string.fab_edge_handle, R.string.fab_edge_handle_hint, fabEdgeHandle, onFabEdgeHandle)
-                        }
                         switch(R.string.fab_gestures, R.string.fab_gestures_hint, fabGestures, onFabGestures)
                     }
                     Spacer(modifier = Modifier.height(8.dp))

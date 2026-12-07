@@ -131,7 +131,7 @@
     <string name="simple_syntax">Simplify punctuation</string>
     <string name="simple_syntax_hint">When the take is a single sentence, insert it in lowercase and without the final period, like a line in a chat</string>
     <string name="settings_enabled">On</string>
-    <string name="settings_button_summary">Size, gestures, the edge strip</string>
+    <string name="settings_button_summary">Size, glass, gestures</string>
     <string name="settings_keys_summary">Which key records, which one edits</string>
     <string name="settings_text">Text</string>
     <string name="settings_text_summary">Period, capital letter, “uh”, where the text goes</string>
@@ -296,7 +296,7 @@
     <string name="brain_about_empty">Tell about yourself so Pisar gets your words right</string>
     <string name="brain_about_text">Tell about yourself by voice or in writing: what you do, the words of your trade, the names of people you often mention. Note the mistakes you see here too: what you said, what came out and how it should be. To dictate, tap the field and speak as usual: here Pisar writes your words down as they are.</string>
     <string name="brain_about_example">I am an accountant, I write to colleagues and clients.\n\"Close\" means the month-end close, \"recs\" are reconciliations.\nMy manager is Rob, not Bob.\nWhen I say \"accruals\" and it comes out as \"a cruel\", write \"accruals\".</string>
-    <string name="brain_about_privacy">Context works when the Brain is on. This text is kept on the phone and goes to the chosen service with every take the Brain edits. Do not write here what you would not send there.</string>
+    <string name="brain_about_privacy">Context works when the Brain is on. This text is kept in Pisar\'s settings and goes to the chosen service with every take the Brain edits. Do not write here what you would not send there.</string>
     <string name="brain_about_clear">Clear</string>
     <string name="brain_about_why">What it is for. Many words have several meanings, and without a hint the Brain picks the most common one. Knowing who you are, it takes your words the right way, spells names correctly and finds the exact terms when translating.</string>
     <string name="brain_about_example_title">Example</string>

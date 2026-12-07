@@ -36,7 +36,7 @@ import ru.gigapisar.settings.SettingsRepository
 
 /**
  * Size slider for the floating button. Smooth, no steps; the original size sits in the middle.
- * While it moves, the real button shows over the screen at that size (see [FabPreview]): no sample next to it.
+ * While it moves, the real button shows over the screen at that size (see [FabPreview]).
  */
 @Composable
 internal fun FabSizeRow(
