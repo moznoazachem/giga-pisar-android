@@ -1109,7 +1109,6 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     ) {
         val take = Take(insertion, original ?: text, text, if (original == null) R.string.brain_swapped_original else label)
         val pkg = focusedNode?.packageName?.toString() ?: activePackage()
-        android.util.Log.i("GigaPisarJoin", "take start=${insertion.start} len=${text.length} kb=${insertion.keyboard} hasBefore=${takeBefore != null} samePkg=${pkg == takeBeforePackage}")
         val before = takeBefore?.takeIf { pkg != null && pkg == takeBeforePackage }
         takeBefore = null
         // Takes dictated one after another into the same field make one text: the edits after a
@@ -1150,32 +1149,26 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         take: Take,
     ): Boolean {
         val field = inserter.currentText(take.insertion) ?: return false
-        return field.length < take.insertion.start + take.lower.length && before.insertion.start >= 0
+        return field.length < take.insertion.start + take.lower.length
     }
 
     private fun joinTakes(
         before: Take,
         next: Take,
     ): Take? {
-        fun no(why: String): Take? {
-            android.util.Log.i("GigaPisarJoin", why)
-            return null
-        }
-        if (before.insertion.keyboard || next.insertion.keyboard) return no("keyboard ${before.insertion.keyboard} ${next.insertion.keyboard}")
-        val start = before.insertion.start
-        val gapStart = start + before.shown.length
+        if (before.insertion.keyboard || next.insertion.keyboard) return null
         val nextStart = next.insertion.start
-        if (start < 0 || nextStart - gapStart !in 0..2) return no("gap start=$start beforeLen=${before.shown.length} nextStart=$nextStart")
-        val field = inserter.currentText(next.insertion) ?: return no("field unreadable")
+        val field = inserter.currentText(next.insertion) ?: return null
         val end = nextStart + next.lower.length
-        if (end > field.length) return no("end=$end field=${field.length}")
-        if (!field.startsWith(before.shown, start)) {
-            val at = field.indexOf(before.shown)
-            return no("before not at start=$start foundAt=$at field=${field.length} beforeLen=${before.shown.length} common=${field.drop(start).commonPrefixWith(before.shown).length}")
-        }
-        if (!field.startsWith(next.lower, nextStart)) return no("next not at $nextStart")
-        if (field.substring(gapStart, nextStart).isNotBlank()) return no("gap not blank")
-        android.util.Log.i("GigaPisarJoin", "joined start=$start end=$end")
+        if (nextStart < 0 || end > field.length || !field.startsWith(next.lower, nextStart)) return null
+        // Where the take before ends right before this one, with only a space or a line between.
+        // Found by its text: an empty field showing its hint may have reported a wrong start.
+        val beforeLength = before.shown.length
+        val start =
+            (0..2).firstNotNullOfOrNull { gap ->
+                val at = nextStart - gap - beforeLength
+                at.takeIf { it >= 0 && field.startsWith(before.shown, it) && field.substring(it + beforeLength, nextStart).isBlank() }
+            } ?: return null
         return Take(
             TextInserter.Insertion(next.insertion.node, start),
             before.original + " " + next.original,
