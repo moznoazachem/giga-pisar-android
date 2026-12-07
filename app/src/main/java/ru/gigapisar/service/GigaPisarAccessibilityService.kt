@@ -1109,12 +1109,14 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     ) {
         val take = Take(insertion, original ?: text, text, if (original == null) R.string.brain_swapped_original else label)
         val pkg = focusedNode?.packageName?.toString() ?: activePackage()
+        android.util.Log.i("GigaPisarJoin", "take start=${insertion.start} len=${text.length} kb=${insertion.keyboard} hasBefore=${takeBefore != null} samePkg=${pkg == takeBeforePackage}")
         val before = takeBefore?.takeIf { pkg != null && pkg == takeBeforePackage }
         takeBefore = null
         // Takes dictated one after another into the same field make one text: the edits after a
         // dictation (the buttons, volume up) work on all of it.
-        lastTake = before?.let { joinTakes(it, take) } ?: take
+        lastTake = take
         takePackage = pkg
+        if (before != null) joinLater(before, take, 0)
         brainArmedUntil = SystemClock.uptimeMillis() + SEND_KEY_WINDOW_MS
     }
 
@@ -1124,19 +1126,56 @@ class GigaPisarAccessibilityService : AccessibilityService() {
      * between, another field, or a sent message (an empty field) starts anew, so an edit never
      * reaches text the person wrote themselves.
      */
+    /**
+     * The app shows the new text in its field a moment after it went in: until then the field
+     * still reads as before. The join waits for it a little, and only while this take is the last.
+     */
+    private fun joinLater(
+        before: Take,
+        take: Take,
+        attempt: Int,
+    ) {
+        if (lastTake !== take || recording) return
+        val joined = joinTakes(before, take)
+        when {
+            joined != null -> lastTake = joined
+            attempt < JOIN_RETRIES && fieldLagging(before, take) ->
+                mainHandler.postDelayed({ joinLater(before, take, attempt + 1) }, JOIN_RETRY_MS)
+        }
+    }
+
+    /** The field does not show the new take yet: it is still shorter than the text put in. */
+    private fun fieldLagging(
+        before: Take,
+        take: Take,
+    ): Boolean {
+        val field = inserter.currentText(take.insertion) ?: return false
+        return field.length < take.insertion.start + take.lower.length && before.insertion.start >= 0
+    }
+
     private fun joinTakes(
         before: Take,
         next: Take,
     ): Take? {
-        if (before.insertion.keyboard || next.insertion.keyboard) return null
+        fun no(why: String): Take? {
+            android.util.Log.i("GigaPisarJoin", why)
+            return null
+        }
+        if (before.insertion.keyboard || next.insertion.keyboard) return no("keyboard ${before.insertion.keyboard} ${next.insertion.keyboard}")
         val start = before.insertion.start
         val gapStart = start + before.shown.length
         val nextStart = next.insertion.start
-        if (start < 0 || nextStart - gapStart !in 0..2) return null
-        val field = inserter.currentText(next.insertion) ?: return null
+        if (start < 0 || nextStart - gapStart !in 0..2) return no("gap start=$start beforeLen=${before.shown.length} nextStart=$nextStart")
+        val field = inserter.currentText(next.insertion) ?: return no("field unreadable")
         val end = nextStart + next.lower.length
-        if (end > field.length || !field.startsWith(before.shown, start) || !field.startsWith(next.lower, nextStart)) return null
-        if (field.substring(gapStart, nextStart).isNotBlank()) return null
+        if (end > field.length) return no("end=$end field=${field.length}")
+        if (!field.startsWith(before.shown, start)) {
+            val at = field.indexOf(before.shown)
+            return no("before not at start=$start foundAt=$at field=${field.length} beforeLen=${before.shown.length} common=${field.drop(start).commonPrefixWith(before.shown).length}")
+        }
+        if (!field.startsWith(next.lower, nextStart)) return no("next not at $nextStart")
+        if (field.substring(gapStart, nextStart).isNotBlank()) return no("gap not blank")
+        android.util.Log.i("GigaPisarJoin", "joined start=$start end=$end")
         return Take(
             TextInserter.Insertion(next.insertion.node, start),
             before.original + " " + next.original,
@@ -1773,6 +1812,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         /** How long after an insertion a short press still means "send" (or, for volume up, "edit"). */
         private const val SEND_KEY_WINDOW_MS = 20_000L
+
+        // The field catches up with a take within a second or so.
+        private const val JOIN_RETRIES = 12
+        private const val JOIN_RETRY_MS = 120L
 
         /** The buttons after a dictation stay this long after the last tap on them. */
         private const val TAKE_CHOICES_MS = 10_000L
