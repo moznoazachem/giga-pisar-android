@@ -99,9 +99,6 @@ object SettingsRepository {
     private val fabGesturesKey =
         booleanPreferencesKey("fab_gestures")
 
-    private val fabEdgeHandleKey =
-        booleanPreferencesKey("fab_edge_handle")
-
     private val dropHesitationsKey =
         booleanPreferencesKey("drop_hesitations")
 
@@ -412,21 +409,6 @@ object SettingsRepository {
     ) {
         context.settingsDataStore.edit { preferences ->
             preferences[fabGesturesKey] = enabled
-        }
-    }
-
-    /** The floating button tucked into a screen edge: a narrow strip until it is held. */
-    fun fabEdgeHandle(context: Context): Flow<Boolean> =
-        context.settingsDataStore.data.map { preferences ->
-            preferences[fabEdgeHandleKey] ?: false
-        }
-
-    suspend fun setFabEdgeHandle(
-        context: Context,
-        enabled: Boolean,
-    ) {
-        context.settingsDataStore.edit { preferences ->
-            preferences[fabEdgeHandleKey] = enabled
         }
     }
 

@@ -136,8 +136,6 @@
     <string name="settings_text">Text</string>
     <string name="settings_text_summary">Period, capital letter, “uh”, where the text goes</string>
     <string name="settings_about_summary">Language, site, speech model</string>
-    <string name="fab_edge_handle">Tuck the button into the edge</string>
-    <string name="fab_edge_handle_hint">A narrow strip stays at the edge. Hold it and speak</string>
     <string name="fab_gestures">Button gestures</string>
     <string name="fab_gestures_hint">Up to the lock: hands-free. Sideways: cancel</string>
 

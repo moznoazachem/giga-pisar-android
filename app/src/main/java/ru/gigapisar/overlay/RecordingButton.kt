@@ -57,13 +57,6 @@ class RecordingButton(
         /** The circle waits this long before growing, so a quick drag does not make it flicker. */
         private const val GROW_DELAY_MS = 110L
 
-        /** The spring that carries the circle out of a screen edge and back into it. */
-        // Slow and without a bounce: the drop is thick, it does not twitch after the finger.
-        private const val REACH_STIFFNESS = 170f
-        private const val REACH_DAMPING = 27f
-
-        /** The neck between the edge and the circle grows or thins out over this long. */
-        private const val GOO_MS = 140f
         private const val LOCK_DISTANCE_DP = 80
         private const val CANCEL_DISTANCE_DP = 110
     }
@@ -94,7 +87,7 @@ class RecordingButton(
     private var lastRawX = 0f
     private var lastRawY = 0f
 
-    /** Where on the screen the finger was last seen, for the owner (a drop at the edge tucks the button in). */
+    /** Where on the screen the finger was last seen, for the owner (the speed of a throw). */
     val touchX: Float
         get() = lastRawX
 
@@ -257,122 +250,6 @@ class RecordingButton(
             return ((shape - idleShape) / full).coerceIn(0f, 1f)
         }
 
-    /*
-     * Stuck to a screen edge, the button behaves like a drop: the circle sits [reach] pixels
-     * from the edge (less than nothing when it is hidden behind it), a neck of the same colour
-     * joins it to the edge, and a spring moves it. Not stuck, the circle is in the middle of
-     * its window as usual.
-     */
-
-    /** +1 stuck to the right side of the window, -1 to the left, 0 free. */
-    var stickSide = 0
-        set(value) {
-            if (field == value) return
-            field = value
-            invalidate()
-        }
-
-    /** At this distance from the edge the neck is at its thinnest: the owner lets go there. */
-    var gooReach = 0f
-
-    var reach = 0f
-        private set
-    private var reachTarget = 0f
-
-    /** The target is the middle of the window, wherever that is while the window changes size. */
-    private var reachCentred = true
-    private var reachVelocity = 0f
-    private var reachEnd: (() -> Unit)? = null
-    private var goo = 0f
-    private var gooTarget = 0f
-    private var dropFrameAt = 0L
-    private var dropRunning = false
-
-    /** Far enough behind the edge that neither the circle nor its shadow shows. */
-    val hiddenReach: Float
-        get() = -circleRadius * sizeScale * shape * 1.35f
-
-    private val dropFrame =
-        object : Runnable {
-            override fun run() {
-                val now = SystemClock.uptimeMillis()
-                val ms = (now - dropFrameAt).toFloat().coerceIn(4f, 32f)
-                val dt = ms / 1000f
-                dropFrameAt = now
-                val target = if (reachCentred) width / 2f else reachTarget
-                reachVelocity += (REACH_STIFFNESS * (target - reach) - REACH_DAMPING * reachVelocity) * dt
-                reach += reachVelocity * dt
-                goo =
-                    if (goo < gooTarget) {
-                        (goo + ms / GOO_MS).coerceAtMost(gooTarget)
-                    } else {
-                        (goo - ms / GOO_MS).coerceAtLeast(gooTarget)
-                    }
-                invalidate()
-                val settled = abs(target - reach) < 0.5f && abs(reachVelocity) < 12f
-                if (settled) {
-                    reach = target
-                    reachVelocity = 0f
-                    val end = reachEnd
-                    reachEnd = null
-                    end?.invoke()
-                }
-                if (settled && goo == gooTarget) {
-                    dropRunning = false
-                    return
-                }
-                postOnAnimation(this)
-            }
-        }
-
-    private fun runDrop() {
-        if (dropRunning) return
-        dropRunning = true
-        dropFrameAt = SystemClock.uptimeMillis()
-        postOnAnimation(dropFrame)
-    }
-
-    /** Springs the circle to [target] pixels from the edge, or to the middle of the window. */
-    fun reachTo(
-        target: Float? = null,
-        onEnd: (() -> Unit)? = null,
-    ) {
-        reachCentred = target == null
-        reachTarget = target ?: 0f
-        reachEnd = onEnd
-        if (visibility != VISIBLE || !isAttachedToWindow) {
-            setReach(target)
-            return
-        }
-        runDrop()
-    }
-
-    /** Without the spring. */
-    fun setReach(value: Float?) {
-        reachCentred = value == null
-        reachTarget = value ?: 0f
-        reach = value ?: (width / 2f)
-        reachVelocity = 0f
-        invalidate()
-        val end = reachEnd
-        reachEnd = null
-        end?.invoke()
-    }
-
-    /** The neck: 1 joins the circle to the edge, 0 is none. */
-    fun gooTo(
-        target: Float,
-        instant: Boolean = false,
-    ) {
-        gooTarget = target
-        if (instant || visibility != VISIBLE || !isAttachedToWindow) {
-            goo = target
-            invalidate()
-        } else {
-            runDrop()
-        }
-    }
-
     private fun animateShape(
         to: Float,
         delay: Long = 0L,
@@ -440,22 +317,10 @@ class RecordingButton(
         setMeasuredDimension(resolveSize(size, widthMeasureSpec), resolveSize(size, heightMeasureSpec))
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean = handleTouch(event, external = false)
-
-    /**
-     * A touch that landed on the edge handle and is passed on from there: the same gestures,
-     * measured in screen coordinates, without the "is the finger on the circle" check.
-     */
-    fun externalTouch(event: MotionEvent): Boolean = handleTouch(event, external = true)
-
-    private fun handleTouch(
-        event: MotionEvent,
-        external: Boolean,
-    ): Boolean {
+    override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!external &&
-                    hypot(event.x - width / 2f, event.y - height / 2f) >
+                if (hypot(event.x - width / 2f, event.y - height / 2f) >
                     (circleRadius * shape + 2 * density) * sizeScale
                 ) {
                     return false
@@ -702,11 +567,6 @@ class RecordingButton(
         val live = liveness
 
         canvas.save()
-        if (stickSide != 0) {
-            val cx = if (stickSide > 0) width - reach else reach
-            canvas.translate(cx - c, 0f)
-        }
-        canvas.save()
         canvas.scale(k, k, c, c)
         val t = (SystemClock.uptimeMillis() - animationStart).toFloat()
 
@@ -768,7 +628,6 @@ class RecordingButton(
                 timePaint,
             )
         }
-        canvas.restore()
     }
 
     /** The clear drop at rest; sizes in dp are divided by [k], the canvas is scaled by it. */
@@ -918,16 +777,6 @@ class RecordingButton(
 
                 onEnd?.invoke()
             }.start()
-    }
-
-    /** Gone at once: the button has already slid behind the screen edge. */
-    fun hideNow() {
-        animate().cancel()
-        hiding = false
-        visibility = GONE
-        alpha = 0f
-        scaleX = 0.9f
-        scaleY = 0.9f
     }
 
     private fun drawMicrophone(

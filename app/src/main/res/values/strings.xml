@@ -136,8 +136,6 @@
     <string name="settings_text">Текст</string>
     <string name="settings_text_summary">Точка, заглавная, «э-э», куда вставлять</string>
     <string name="settings_about_summary">Язык, сайт, модель распознавания</string>
-    <string name="fab_edge_handle">Прятать кнопку в край</string>
-    <string name="fab_edge_handle_hint">У края остаётся узкая полоска. Зажмите её и говорите</string>
     <string name="fab_gestures">Жесты кнопки</string>
     <string name="fab_gestures_hint">Вверх к замку: запись без рук. В сторону: отмена</string>
 

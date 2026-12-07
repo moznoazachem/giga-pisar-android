@@ -146,6 +146,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** The last dictation that went into a field, and until when volume up may hand it to the Brain. */
     private var lastTake: Take? = null
+
+    /** The take before the recording under way, and its app: the new one may continue it. */
+    private var takeBefore: Take? = null
+    private var takeBeforePackage: String? = null
     private var brainArmedUntil = 0L
     private var takePackage: String? = null
     private var brainJob: Job? = null
@@ -350,10 +354,6 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     overlay.gestures = enabled
                 }
         }
-
-        // The button has no edge mode any more: it stays whole on the screen. Whoever had it on
-        // gets the button back where it was last left on the screen.
-        serviceScope.launch { SettingsRepository.setFabEdgeHandle(this@GigaPisarAccessibilityService, false) }
 
         serviceScope.launch {
             SettingsRepository
@@ -876,6 +876,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         recording = false
         volumeKeyHandsFree = false
+        takeBefore = lastTake
+        takeBeforePackage = takePackage
         lastTake = null
 
         overlay.setProcessing()
@@ -1105,9 +1107,42 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         original: String?,
         label: Int,
     ) {
-        lastTake = Take(insertion, original ?: text, text, if (original == null) R.string.brain_swapped_original else label)
-        takePackage = focusedNode?.packageName?.toString() ?: activePackage()
+        val take = Take(insertion, original ?: text, text, if (original == null) R.string.brain_swapped_original else label)
+        val pkg = focusedNode?.packageName?.toString() ?: activePackage()
+        val before = takeBefore?.takeIf { pkg != null && pkg == takeBeforePackage }
+        takeBefore = null
+        // Takes dictated one after another into the same field make one text: the edits after a
+        // dictation (the buttons, volume up) work on all of it.
+        lastTake = before?.let { joinTakes(it, take) } ?: take
+        takePackage = pkg
         brainArmedUntil = SystemClock.uptimeMillis() + SEND_KEY_WINDOW_MS
+    }
+
+    /**
+     * [next] went in right after [before], in the same field, with nothing but the space between
+     * them and [before] still as it was: one take for both. Anything typed or changed by hand in
+     * between, another field, or a sent message (an empty field) starts anew, so an edit never
+     * reaches text the person wrote themselves.
+     */
+    private fun joinTakes(
+        before: Take,
+        next: Take,
+    ): Take? {
+        if (before.insertion.keyboard || next.insertion.keyboard) return null
+        val start = before.insertion.start
+        val gapStart = start + before.shown.length
+        val nextStart = next.insertion.start
+        if (start < 0 || nextStart - gapStart !in 0..2) return null
+        val field = inserter.currentText(next.insertion) ?: return null
+        val end = nextStart + next.lower.length
+        if (end > field.length || !field.startsWith(before.shown, start) || !field.startsWith(next.lower, nextStart)) return null
+        if (field.substring(gapStart, nextStart).isNotBlank()) return null
+        return Take(
+            TextInserter.Insertion(next.insertion.node, start),
+            before.original + " " + next.original,
+            field.substring(start, end),
+            next.lowerLabel,
+        )
     }
 
     /** Volume up works only on a fresh dictation, in the same app, with the Brain set up; otherwise it is plain volume. */

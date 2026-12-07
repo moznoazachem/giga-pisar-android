@@ -56,7 +56,6 @@ fun MainScreen(activity: ComponentActivity) {
     var editingPrompt by remember { mutableStateOf<Brain.Kind?>(null) }
     var vibrationEnabled by remember { mutableStateOf(true) }
     var fabGestures by remember { mutableStateOf(true) }
-    var fabEdgeHandle by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.MAIN) }
     var noClipboard by remember { mutableStateOf(false) }
     var simpleSyntax by remember { mutableStateOf(false) }
@@ -107,9 +106,6 @@ fun MainScreen(activity: ComponentActivity) {
     }
     LaunchedEffect(context) {
         SettingsRepository.fabGestures(context).collect { fabGestures = it }
-    }
-    LaunchedEffect(context) {
-        SettingsRepository.fabEdgeHandle(context).collect { fabEdgeHandle = it }
     }
     LaunchedEffect(context) {
         SettingsRepository.noClipboard(context).collect { noClipboard = it }
@@ -233,8 +229,6 @@ fun MainScreen(activity: ComponentActivity) {
                     onFabOpacity = { scope.launch { SettingsRepository.setFabOpacity(context, it) } },
                     fabGestures = fabGestures,
                     onFabGestures = { scope.launch { SettingsRepository.setFabGestures(context, it) } },
-                    fabEdgeHandle = fabEdgeHandle,
-                    onFabEdgeHandle = { scope.launch { SettingsRepository.setFabEdgeHandle(context, it) } },
                     hiddenAppNames = hiddenAppNames,
                     onOpenHiddenApps = { page = Page.HIDDEN_APPS },
                     onRequestMicrophone = requestMicrophone,
