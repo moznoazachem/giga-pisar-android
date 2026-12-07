@@ -57,7 +57,7 @@ class RecordingBar(
     private val halo = 0xF2FFFFFF.toInt()
     private val arrowPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF1FA3D6.toInt()
+            color = Glass.ICON
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -66,7 +66,7 @@ class RecordingBar(
         }
     private val binPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND

@@ -43,6 +43,10 @@ import ru.gigapisar.BuildConfig
 import ru.gigapisar.R
 import ru.gigapisar.settings.AppLanguage
 import ru.gigapisar.settings.InsertionMode
+import ru.gigapisar.settings.SettingsRepository
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import ru.gigapisar.update.Updates
 
 private const val SITE_URL = "https://gigapisar.github.io"
@@ -63,6 +67,7 @@ internal fun SettingsList(
     dropHesitations: Boolean = true,
     noFinalPeriod: Boolean = false,
     fabScale: Float = 1f,
+    fabOpacity: Float = SettingsRepository.FAB_OPACITY_DEFAULT,
     fabGestures: Boolean = true,
     fabEdgeHandle: Boolean = false,
     hiddenAppNames: List<String> = emptyList(),
@@ -77,12 +82,14 @@ internal fun SettingsList(
     onDropHesitations: (Boolean) -> Unit = {},
     onNoFinalPeriod: (Boolean) -> Unit = {},
     onFabScale: (Float) -> Unit = {},
+    onFabOpacity: (Float) -> Unit = {},
     onFabGestures: (Boolean) -> Unit = {},
     onFabEdgeHandle: (Boolean) -> Unit = {},
     onOpenHiddenApps: () -> Unit = {},
     onRequestMicrophone: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     brainSection: @Composable () -> Unit = {},
+    contextSection: @Composable () -> Unit = {},
     onLanguageChanged: () -> Unit = {},
     page: SettingsPage = SettingsPage.MAIN,
     onOpen: (SettingsPage) -> Unit = {},
@@ -150,6 +157,7 @@ internal fun SettingsList(
                         )
                     }
                     row { brainSection() }
+                    row { contextSection() }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Group { switch(R.string.vibration, R.string.vibration_hint, vibrationEnabled, onVibration) }
@@ -167,6 +175,7 @@ internal fun SettingsList(
             }
 
             SettingsPage.BUTTON -> {
+                FabPageSample()
                 Group {
                     switch(
                         R.string.settings_enabled,
@@ -182,11 +191,16 @@ internal fun SettingsList(
                 if (virtualButtonVisible) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Group {
-                        switch(R.string.fab_edge_handle, R.string.fab_edge_handle_hint, fabEdgeHandle, onFabEdgeHandle)
+                        if (!ru.gigapisar.overlay.RecordingButton.GLASS) {
+                            switch(R.string.fab_edge_handle, R.string.fab_edge_handle_hint, fabEdgeHandle, onFabEdgeHandle)
+                        }
                         switch(R.string.fab_gestures, R.string.fab_gestures_hint, fabGestures, onFabGestures)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Group { row { FabSizeRow(scale = fabScale, onScale = onFabScale) } }
+                    Group {
+                        row { FabSizeRow(scale = fabScale, onScale = onFabScale) }
+                        row { FabOpacityRow(opacity = fabOpacity, onOpacity = onFabOpacity) }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Group { row { FabHiddenAppsRow(names = hiddenAppNames, onOpen = onOpenHiddenApps) } }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -201,6 +215,8 @@ internal fun SettingsList(
                             )
                         }
                     }
+                    // The buttons after a dictation work on the text in the field.
+                    if (insertionMode == InsertionMode.TEXT_FIELD) TakeChoicesGroups()
                 }
             }
 
@@ -500,5 +516,44 @@ private fun LanguageRow(onChanged: () -> Unit) {
             confirmButton = {},
             dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.language_close)) } },
         )
+    }
+}
+
+/**
+ * "Buttons after a dictation": the main switch and, when it is on, one switch for each
+ * button. Kept here and stored at once: nothing else on the page depends on them.
+ */
+@Composable
+private fun TakeChoicesGroups() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val choices by SettingsRepository.takeChoices(context).collectAsState(initial = null)
+    val now = choices ?: return
+    fun save(next: SettingsRepository.TakeChoices) {
+        scope.launch { SettingsRepository.setTakeChoices(context, next) }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    Group { switch(R.string.take_choices, R.string.take_choices_hint, now.enabled) { save(now.copy(enabled = it)) } }
+    if (!now.enabled) return
+    Spacer(modifier = Modifier.height(8.dp))
+    SectionTitle(R.string.take_choices_section)
+    Group(note = stringResource(R.string.take_choices_brain_note)) {
+        fun choice(
+            title: Int,
+            subtitle: Int?,
+            checked: Boolean,
+            onChange: (Boolean) -> Unit,
+        ) = row {
+            OneRow(
+                title = stringResource(title),
+                subtitle = subtitle?.let { stringResource(it) },
+                modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+                trailing = { OneSwitch(checked) },
+            )
+        }
+        choice(R.string.take_choice_send, null, now.send) { save(now.copy(send = it)) }
+        choice(R.string.brain_style_tidy, null, now.tidy) { save(now.copy(tidy = it)) }
+        choice(R.string.brain_style_short, null, now.shorten) { save(now.copy(shorten = it)) }
+        choice(R.string.brain_style_translate, R.string.take_choice_translate_hint, now.translate) { save(now.copy(translate = it)) }
     }
 }

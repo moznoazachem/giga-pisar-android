@@ -1,0 +1,129 @@
+package ru.gigapisar.overlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
+
+/**
+ * A column of buttons next to the floating button after a dictation: "Send" and the edits
+ * the Brain can make. The first one, "Send", is the filled one; the column is laid out from
+ * the top, so the caller lists the choices top to bottom.
+ */
+@SuppressLint("ViewConstructor")
+class TakeChoicesView(
+    context: Context,
+    /** The buttons stick to this side of the column: the side the floating button is on. */
+    rightAligned: Boolean,
+    /** Any touch outside the column: it goes away. */
+    private val onOutside: () -> Unit,
+) : LinearLayout(context) {
+    class Choice(
+        val id: String,
+        val label: String,
+        val icon: Int,
+        val primary: Boolean,
+    )
+
+    private val density = resources.displayMetrics.density
+    private val night =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    init {
+        orientation = VERTICAL
+        gravity = if (rightAligned) Gravity.END else Gravity.START
+        // Room for the shadows around the buttons.
+        val pad = dp(10)
+        setPadding(pad, pad, pad, pad)
+        clipToPadding = false
+        clipChildren = false
+    }
+
+    fun setChoices(
+        choices: List<Choice>,
+        onPick: (Choice) -> Unit,
+    ) {
+        removeAllViews()
+        choices.forEachIndexed { index, choice ->
+            addView(
+                chip(choice) { onPick(choice) },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { if (index > 0) topMargin = dp(10) },
+            )
+        }
+    }
+
+    /** While the Brain works on one of them, the buttons wait. */
+    fun setBusy(busy: Boolean) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            child.isEnabled = !busy
+            child.alpha = if (busy) 0.55f else 1f
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onOutside()
+            return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun chip(
+        choice: Choice,
+        onClick: () -> Unit,
+    ): View {
+        val accent = Color.parseColor(if (night) "#4C8DFF" else "#3D7CF7")
+        val surface = Color.parseColor(if (night) "#2B2F36" else "#FFFFFF")
+        val ink = Color.parseColor(if (night) "#F1F3F6" else "#1A1D23")
+        val iconTint = if (choice.primary) Color.WHITE else if (night) Color.parseColor("#8AB4FF") else accent
+        return TextView(context).apply {
+            text = choice.label
+            textSize = 15f
+            // One line, never broken or hyphenated: the window is as wide as the longest label.
+            isSingleLine = true
+            maxLines = 1
+            ellipsize = null
+            hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+            setTextColor(if (choice.primary) Color.WHITE else ink)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(16), 0)
+            compoundDrawablePadding = dp(8)
+            ContextCompat.getDrawable(context, choice.icon)?.mutate()?.let { icon ->
+                icon.setTint(iconTint)
+                icon.setBounds(0, 0, dp(20), dp(20))
+                // Left, not "start": the column is measured before it is on screen, when "start"
+                // is not resolved yet, and the icon would take room the label was measured for.
+                setCompoundDrawables(icon, null, null, null)
+            }
+            // Flat and solid, not glass: on a busy screen the labels have to read at a glance.
+            background =
+                GradientDrawable().apply {
+                    cornerRadius = dp(22).toFloat()
+                    setColor(if (choice.primary) accent else surface)
+                }
+            elevation = dp(4).toFloat()
+            isClickable = true
+            isFocusable = false
+            contentDescription = choice.label
+            setOnClickListener {
+                animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                }.start()
+                onClick()
+            }
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * density).roundToInt()
+}

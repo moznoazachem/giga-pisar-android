@@ -49,6 +49,7 @@ import ru.gigapisar.model.ModelManager
 import ru.gigapisar.overlay.FabPreview
 import ru.gigapisar.overlay.OverlayManager
 import ru.gigapisar.overlay.RecordingPill
+import ru.gigapisar.overlay.TakeChoicesView
 import ru.gigapisar.settings.AppLanguage
 import ru.gigapisar.settings.InsertionMode
 import ru.gigapisar.settings.TakeEdit
@@ -111,6 +112,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private var noFinalPeriod = false
     private var fabHiddenApps: Set<String> = emptySet()
     private var fabScale = 1f
+    private var fabOpacity = SettingsRepository.FAB_OPACITY_DEFAULT
     private var fabPreviewing = false
 
     @Volatile
@@ -147,6 +149,12 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private var brainArmedUntil = 0L
     private var takePackage: String? = null
     private var brainJob: Job? = null
+
+    /** The buttons after a dictation by the floating button (send, tidy, shorten, translate). */
+    private var takeChoices = SettingsRepository.TakeChoices()
+
+    /** The recording under way was started by a tap on the floating button. */
+    private var takeFromFab = false
 
     @Volatile
     private var recording = false
@@ -193,7 +201,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             OverlayManager(
                 this,
                 onRecordingStart = {
-                    handleRecordingStart(fromButton = true)
+                    handleRecordingStart(fromButton = true, fromFab = true)
                 },
                 onRecordingStop = {
                     handleRecordingStop()
@@ -235,17 +243,35 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 .fabScale(this@GigaPisarAccessibilityService)
                 .collectLatest { scale ->
                     fabScale = scale
-                    if (!fabPreviewing) overlay.setScale(scale)
+                    if (FabPreview.scale.value == null) overlay.setScale(scale)
                 }
+        }
+
+        serviceScope.launch {
+            SettingsRepository
+                .fabOpacity(this@GigaPisarAccessibilityService)
+                .collectLatest { opacity ->
+                    fabOpacity = opacity
+                    if (FabPreview.opacity.value == null) overlay.setGlassOpacity(opacity)
+                }
+        }
+
+        serviceScope.launch {
+            // The glass slider moves: the button shows with that glass, then back to the saved one.
+            FabPreview.opacity.collectLatest { opacity ->
+                overlay.setGlassOpacity(opacity ?: fabOpacity)
+            }
         }
 
         serviceScope.launch {
             // While the size slider moves, the real button shows at that size; a moment after it
             // stops, back to the saved size and the usual rules.
-            FabPreview.scale.collectLatest { scale ->
-                if (scale != null) {
+            // On the button's settings page it stays out the whole time.
+            kotlinx.coroutines.flow.combine(FabPreview.scale, FabPreview.onPage) { scale, page -> scale to page }
+                .collectLatest { (scale, page) ->
+                if (scale != null || page) {
                     fabPreviewing = true
-                    overlay.setScale(scale)
+                    overlay.setScale(scale ?: fabScale)
                     updateButtonVisibility()
                     overlay.previewing = true
                 } else if (fabPreviewing) {
@@ -278,6 +304,15 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             SettingsRepository
                 .sendKey(this@GigaPisarAccessibilityService)
                 .collectLatest { enabled -> sendKeyEnabled = enabled }
+        }
+
+        serviceScope.launch {
+            SettingsRepository
+                .takeChoices(this@GigaPisarAccessibilityService)
+                .collectLatest { choices ->
+                    takeChoices = choices
+                    if (!choices.enabled) hideTakeChoices()
+                }
         }
 
         serviceScope.launch {
@@ -319,7 +354,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             SettingsRepository
                 .fabEdgeHandle(this@GigaPisarAccessibilityService)
-                .collectLatest { enabled -> overlay.edgeHandle = enabled }
+                // The clear drop has no edge mode: it stays whole on the screen (Panda's call).
+                .collectLatest { enabled -> overlay.edgeHandle = enabled && !ru.gigapisar.overlay.RecordingButton.GLASS }
         }
 
         // The button thrown into a screen edge, or pulled back out of it: the switch follows.
@@ -625,7 +661,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     private fun updateButtonVisibility() {
         val shouldShow =
-            fabPreviewing ||
+            fabPreviewing && virtualButtonEnabled ||
                 // A hands-free recording is ended only with the button: it stays until then —
                 // but only if the button was on in the first place, not instead of the pill.
                 recording &&
@@ -734,18 +770,19 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /** The keyboard channel opening or closing is a focus change the events above do not report. */
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onCreateInputMethod(): InputMethod =
+        // The input method can start before the service is connected, with no overlay yet.
         object : InputMethod(this) {
             override fun onStartInput(
                 attribute: android.view.inputmethod.EditorInfo,
                 restarting: Boolean,
             ) {
                 super.onStartInput(attribute, restarting)
-                if (insertionMode == InsertionMode.TEXT_FIELD) mainHandler.post { updateFocusedNode() }
+                if (insertionMode == InsertionMode.TEXT_FIELD) mainHandler.post { if (::overlay.isInitialized) updateFocusedNode() }
             }
 
             override fun onFinishInput() {
                 super.onFinishInput()
-                if (insertionMode == InsertionMode.TEXT_FIELD) mainHandler.post { updateFocusedNode() }
+                if (insertionMode == InsertionMode.TEXT_FIELD) mainHandler.post { if (::overlay.isInitialized) updateFocusedNode() }
             }
         }
 
@@ -760,10 +797,15 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun handleRecordingStart(fromButton: Boolean = false) {
+    private fun handleRecordingStart(
+        fromButton: Boolean = false,
+        fromFab: Boolean = false,
+    ) {
         if (recording) {
             return
         }
+        // A new dictation: the buttons of the last one are about a text that is done with.
+        hideTakeChoices()
 
         if (
             ContextCompat.checkSelfPermission(
@@ -805,6 +847,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
 
         recording = true
+        takeFromFab = fromFab
         overlay.setLevelSource { audioRecorder.level }
         if (fromButton && fabGestures && overlay.canShowStrip) {
             // The strip next to the button shows the time and the way to cancel.
@@ -947,6 +990,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                             notifyUser(ui().getString(R.string.copied_to_clipboard))
                         }
                         overlay.setIdle()
+                        // After the button is back at rest: the column goes by where it now is.
+                        if (inserted && insertion != null && takeFromFab && focusedNode?.isPassword != true) showTakeChoices()
                     }
                 } catch (error: Throwable) {
                     withContext(
@@ -985,7 +1030,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
      */
     private fun applyBrain(text: String): BrainOutcome {
         val settings = brainSettings
-        if (text.isBlank()) return BrainOutcome(text)
+        if (text.isBlank() || Brain.plainTakes) return BrainOutcome(text)
         val target = brainTarget(settings) ?: return BrainOutcome(text)
         // With voice commands off, "Писарь, …" is ordinary speech.
         val parsed = if (settings.commands) Brain.parseCommand(text) else null
@@ -995,6 +1040,14 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         // A short take is fine as dictated: no request, no wait. A command always runs.
         // A translation is wanted however short the take is.
         if (parsed == null && settings.lower != TakeEdit.TRANSLATE && Brain.tooShortToEdit(body, settings.skipShort)) return BrainOutcome(text)
+        val started = SystemClock.elapsedRealtime()
+        // Timing only, never the words.
+        fun logged(result: String) =
+            android.util.Log.i(
+                "GigaPisar",
+                "brain ${target.provider.id} ${target.model}, ${parsed?.let { "command" } ?: settings.lower.name}: " +
+                    "$result in ${SystemClock.elapsedRealtime() - started} ms, ${body.length} chars",
+            )
         return try {
             val answer =
                 Brain.transform(
@@ -1008,10 +1061,13 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     settings.lowerLanguage.takeIf { settings.lower == TakeEdit.TRANSLATE },
                     settings.translateShort,
                 )
+            logged("ok")
             BrainOutcome(answer, original = body.takeIf { it != answer }, label = if (parsed == null) label(settings.lower) else R.string.brain_swapped_edited)
         } catch (error: BrainException) {
+            logged("failed")
             BrainOutcome(body, failure = error.message ?: "")
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            logged("failed ${error.javaClass.simpleName}")
             BrainOutcome(body, failure = ui().getString(R.string.brain_failed_unknown))
         }
     }
@@ -1166,6 +1222,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         sendArmedUntil = 0L
         pill.showProcessing()
         buzz()
+        overlay.setChoicesBusy(true)
 
         brainJob =
             serviceScope.launch(Dispatchers.IO) {
@@ -1193,6 +1250,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     }
 
                 withContext(Dispatchers.Main) {
+                    overlay.setChoicesBusy(false)
+                    // The buttons stay a while longer for the next step, "Send" most of all.
+                    if (overlay.choicesShown) scheduleChoicesHide()
                     // A new dictation began meanwhile: this answer is about a text that is no longer the last one.
                     if (lastTake !== take) return@withContext
                     val before = take.shown
@@ -1353,7 +1413,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // A foldable opened or closed, or the phone turned: the overlays follow the new screen.
+        // It can come before the service is connected, when there are no overlays yet.
         mainHandler.post {
+            if (!::overlay.isInitialized) return@post
             overlay.onScreenChanged()
             pill.onScreenChanged()
         }
@@ -1487,6 +1549,79 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val hideChoicesRunnable = Runnable { hideTakeChoices() }
+
+    /**
+     * The column of buttons next to the floating button after a dictation by it: "Send" and,
+     * with the Brain set up, the edits it can make of the words as said. Each one is in the
+     * settings; an edit the dictation already went in with is left out.
+     */
+    private fun showTakeChoices() {
+        val choices = takeChoices
+        if (!choices.enabled || insertionMode != InsertionMode.TEXT_FIELD) return
+        val take = lastTake
+        val brain = take != null && brainTarget(brainSettings) != null
+        val went = if (take != null && take.lower != take.original) brainSettings.lower else TakeEdit.NONE
+        val list = mutableListOf<TakeChoicesView.Choice>()
+        if (choices.send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
+        if (brain && choices.tidy && went != TakeEdit.TIDY) {
+            list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
+        }
+        if (brain && choices.shorten && went != TakeEdit.SHORTEN) {
+            list += TakeChoicesView.Choice(CHOICE_SHORTEN, ui().getString(R.string.brain_style_short), R.drawable.ic_choice_shorten, false)
+        }
+        if (brain && choices.translate && went != TakeEdit.TRANSLATE) {
+            list += TakeChoicesView.Choice(CHOICE_TRANSLATE, ui().getString(R.string.brain_style_translate), R.drawable.ic_choice_translate, false)
+        }
+        if (list.isEmpty()) return
+        // The column grows upward from the button: "Send" right by it, at the bottom.
+        // A touch that misses the column leaves it be: it goes with a pick, a new take or the timer.
+        overlay.showChoices(list.reversed(), ::takeChoicePicked) {}
+        scheduleChoicesHide()
+    }
+
+    private fun scheduleChoicesHide() {
+        mainHandler.removeCallbacks(hideChoicesRunnable)
+        mainHandler.postDelayed(hideChoicesRunnable, TAKE_CHOICES_MS)
+    }
+
+    private fun hideTakeChoices() {
+        mainHandler.removeCallbacks(hideChoicesRunnable)
+        if (::overlay.isInitialized) overlay.hideChoices()
+    }
+
+    private fun takeChoicePicked(choice: TakeChoicesView.Choice) {
+        if (brainJob?.isActive == true) return
+        scheduleChoicesHide()
+        val edit =
+            when (choice.id) {
+                CHOICE_TIDY -> TakeEdit.TIDY
+                CHOICE_SHORTEN -> TakeEdit.SHORTEN
+                CHOICE_TRANSLATE -> TakeEdit.TRANSLATE
+                else -> null
+            }
+        if (edit == null) {
+            hideTakeChoices()
+            sendArmedUntil = 0L
+            brainArmedUntil = 0L
+            if (performSend()) {
+                buzz()
+                // The message is gone: there is nothing left to put back.
+                if (pillOffersUndo && pill.showsAction) pill.hide()
+            } else {
+                notifyUser(ui().getString(R.string.send_button_missing))
+            }
+            return
+        }
+        val take = lastTake
+        if (take == null || takePackage != activePackage() || findFocusedEditable() == null) {
+            hideTakeChoices()
+            notifyUser(ui().getString(R.string.brain_key_field_changed), 4000)
+            return
+        }
+        makeUpperVersion(take, edit, brainSettings.lowerLanguage)
+    }
+
     /** Text just went into a field: for a short while a short press of a volume key means "send". */
     private fun armSendKey() {
         if (!sendKeyEnabled) return
@@ -1523,6 +1658,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
         sendArmedUntil = 0L
         brainArmedUntil = 0L
+        hideTakeChoices()
         if (performSend()) {
             buzz()
             // The message is gone: there is nothing left to put back.
@@ -1617,6 +1753,13 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         /** How long after an insertion a short press still means "send" (or, for volume up, "edit"). */
         private const val SEND_KEY_WINDOW_MS = 20_000L
+
+        /** The buttons after a dictation stay this long after the last tap on them. */
+        private const val TAKE_CHOICES_MS = 10_000L
+        private const val CHOICE_SEND = "send"
+        private const val CHOICE_TIDY = "tidy"
+        private const val CHOICE_SHORTEN = "shorten"
+        private const val CHOICE_TRANSLATE = "translate"
 
         /** After a failed Brain edit the key gets at least this long for another try. */
         private const val SEND_KEY_RETRY_MS = 10_000L

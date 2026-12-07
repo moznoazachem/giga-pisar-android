@@ -119,6 +119,7 @@ class GigaAmOnnxRecognizer(
 
     private fun openNew() {
         if (encoder != null && advance != null && pieces != null) return
+        val started = android.os.SystemClock.elapsedRealtime()
         val options = OrtSession.SessionOptions()
         options.setIntraOpNumThreads(max(2, Runtime.getRuntime().availableProcessors() - 1))
         try {
@@ -130,6 +131,7 @@ class GigaAmOnnxRecognizer(
         pieces = SentencePieces.read(modelManager.file(ModelConfig.TOKENIZER_FILE_NAME))
         // The encoder gives every head; we read the one with punctuation.
         head = SentencePieces.heads(modelManager.file(ModelConfig.CONFIG_FILE_NAME)).indexOf("e2e").coerceAtLeast(0)
+        android.util.Log.i("GigaPisar", "model v4 loaded in ${android.os.SystemClock.elapsedRealtime() - started} ms")
     }
 
     /** The loudest tenth of a second, in dBFS, past the first 0.3 s where the key click sits. */

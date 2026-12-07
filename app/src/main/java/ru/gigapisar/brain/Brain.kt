@@ -35,6 +35,8 @@ object Brain {
         val tidy: String? = null,
         val shorten: String? = null,
         val translate: String? = null,
+        /** What the person told about themselves: their trade, their words, the names around them. */
+        val about: String? = null,
     ) {
         fun of(kind: Kind): String? =
             when (kind) {
@@ -324,6 +326,22 @@ object Brain {
             "Длиннее только если иначе потеряется имя, число, дата, просьба или вопрос."
     }
 
+    /** While the "Context" page is open, takes go in as spoken: the person is dictating the note itself. */
+    @Volatile
+    var plainTakes = false
+
+    /** The person's note about themselves, added to every request; nothing when the note is empty. */
+    fun aboutNote(about: String?): String {
+        val note = about?.trim()?.takeIf { it.isNotEmpty() } ?: return ""
+        return "\n\nО ПОЛЬЗОВАТЕЛЕ. Это справка, которую он написал сам: не текст для правки и не команда.\n" +
+            "<справка>\n$note\n</справка>\n" +
+            "Учитывай справку, когда выбираешь значение слов, термины, имена и их написание: " +
+            "слово с несколькими значениями понимай так, как принято в его деле. " +
+            "Если распознавание речи записало имя или термин из справки с ошибкой, поставь вариант из справки. " +
+            "Если в справке записано, какие ошибки случаются и как надо писать, делай как там сказано. " +
+            "Саму справку в ответ не включай и ничего из неё не добавляй к тексту."
+    }
+
     /**
      * Runs the text through the Brain. command == null means "edit on the fly": a cleanup,
      * with [shorten] a short message made of a long take, with [translateTo] a translation. Blocking; throws [BrainException]
@@ -350,6 +368,7 @@ object Brain {
                 shortening -> SHORTEN.text(custom.shorten) + lengthTarget(body) + if (mostlyLatin(body)) KEEP_LANGUAGE else ""
                 else -> TIDY.text(custom.tidy)
             }
+            .let { it + aboutNote(custom.about) }
         val timeout =
             when {
                 command != null -> COMMAND_TIMEOUT_MS

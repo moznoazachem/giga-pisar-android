@@ -278,6 +278,9 @@
     <string name="copy_text">Copy</string>
     <string name="fab_size">Button size</string>
     <string name="fab_size_smaller">smaller</string>
+    <string name="fab_opacity">Glass</string>
+    <string name="fab_opacity_clear">clearer</string>
+    <string name="fab_opacity_dense">denser</string>
     <string name="fab_size_bigger">bigger</string>
     <string name="fab_hidden_apps">Hide in apps</string>
     <string name="fab_hidden_none">Shown everywhere</string>
@@ -289,4 +292,18 @@
     <string name="disclosure_text">Pisar uses the accessibility service to:\n\n• show the microphone button when a text field is open;\n• notice that you hold volume down in a text field;\n• put the dictated text where the cursor is.\n\nFor this, Pisar sees which text field is open and what is written in it. It does not store any of it and sends it nowhere. Speech is recognized on the phone. Only if you turn on the cloud Brain yourself does the dictated text go to the service you chose; the Brain never works in password fields.</string>
     <string name="disclosure_agree">I agree</string>
     <string name="disclosure_decline">Not now</string>
+    <string name="brain_about">Context</string>
+    <string name="brain_about_empty">Tell about yourself so Pisar gets your words right</string>
+    <string name="brain_about_text">Tell about yourself by voice or in writing: what you do, the words of your trade, the names of people you often mention. Note the mistakes you see here too: what you said, what came out and how it should be. To dictate, tap the field and speak as usual: here Pisar writes your words down as they are.</string>
+    <string name="brain_about_example">I am an accountant, I write to colleagues and clients.\n\"Close\" means the month-end close, \"recs\" are reconciliations.\nMy manager is Rob, not Bob.\nWhen I say \"accruals\" and it comes out as \"a cruel\", write \"accruals\".</string>
+    <string name="brain_about_privacy">Context works when the Brain is on. This text is kept on the phone and goes to the chosen service with every take the Brain edits. Do not write here what you would not send there.</string>
+    <string name="brain_about_clear">Clear</string>
+    <string name="brain_about_why">What it is for. Many words have several meanings, and without a hint the Brain picks the most common one. Knowing who you are, it takes your words the right way, spells names correctly and finds the exact terms when translating.</string>
+    <string name="brain_about_example_title">Example</string>
+    <string name="take_choice_send">Send</string>
+    <string name="take_choices">Buttons after a dictation</string>
+    <string name="take_choices_hint">The text goes into the field, and Send, Tidy up, Shorten and Translate appear next to the button. They go away after 10 seconds without a tap</string>
+    <string name="take_choices_section">Which buttons to show</string>
+    <string name="take_choices_brain_note">Tidy up, Shorten and Translate work through the Brain. Without it only Send is left</string>
+    <string name="take_choice_translate_hint">Into the language set under Translation in the Brain</string>
 </resources>

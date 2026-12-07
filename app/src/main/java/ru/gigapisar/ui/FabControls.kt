@@ -38,27 +38,61 @@ import ru.gigapisar.settings.SettingsRepository
  * Size slider for the floating button. Smooth, no steps; the original size sits in the middle.
  * While it moves, the real button shows over the screen at that size (see [FabPreview]): no sample next to it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FabSizeRow(
     scale: Float,
     onScale: (Float) -> Unit,
+) = FabSliderRow(
+    title = R.string.fab_size,
+    low = R.string.fab_size_smaller,
+    high = R.string.fab_size_bigger,
+    current = scale,
+    range = SettingsRepository.FAB_SCALE_MIN..SettingsRepository.FAB_SCALE_MAX,
+    preview = FabPreview.scale,
+    onSet = onScale,
+)
+
+/** How dense the clear glass of the button is; the real button shows it while the slider moves. */
+@Composable
+internal fun FabOpacityRow(
+    opacity: Float,
+    onOpacity: (Float) -> Unit,
+) = FabSliderRow(
+    title = R.string.fab_opacity,
+    low = R.string.fab_opacity_clear,
+    high = R.string.fab_opacity_dense,
+    current = opacity,
+    range = 0f..SettingsRepository.FAB_OPACITY_MAX,
+    preview = FabPreview.opacity,
+    onSet = onOpacity,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FabSliderRow(
+    title: Int,
+    low: Int,
+    high: Int,
+    current: Float,
+    range: ClosedFloatingPointRange<Float>,
+    preview: kotlinx.coroutines.flow.MutableStateFlow<Float?>,
+    onSet: (Float) -> Unit,
 ) {
-    var value by remember { mutableFloatStateOf(scale) }
-    LaunchedEffect(scale) { value = scale }
+    var value by remember { mutableFloatStateOf(current) }
+    LaunchedEffect(current) { value = current }
     Column(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
-        Text(stringResource(R.string.fab_size), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(title), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
         Slider(
             value = value,
             onValueChange = {
                 value = it
-                FabPreview.scale.value = it
+                preview.value = it
             },
             onValueChangeFinished = {
-                onScale(value)
-                FabPreview.scale.value = null
+                onSet(value)
+                preview.value = null
             },
-            valueRange = SettingsRepository.FAB_SCALE_MIN..SettingsRepository.FAB_SCALE_MAX,
+            valueRange = range,
             // A thin track and a round thumb, as in the phone's own settings.
             thumb = {
                 Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
@@ -86,13 +120,13 @@ internal fun FabSizeRow(
         )
         Row {
             Text(
-                stringResource(R.string.fab_size_smaller),
+                stringResource(low),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Box(modifier = Modifier.weight(1f))
             Text(
-                stringResource(R.string.fab_size_bigger),
+                stringResource(high),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -119,4 +153,28 @@ internal fun FabHiddenAppsRow(
         modifier = Modifier.clickable(onClick = onOpen),
         trailing = { OneChevron() },
     )
+}
+
+/**
+ * While the floating button's settings page is on screen (and the app is in front), the real
+ * button stays out over it, to be moved about and tried at its size and glass.
+ */
+@Composable
+internal fun FabPageSample() {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> FabPreview.onPage.value = true
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> FabPreview.onPage.value = false
+                    else -> Unit
+                }
+            }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            FabPreview.onPage.value = false
+        }
+    }
 }

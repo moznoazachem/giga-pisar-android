@@ -63,6 +63,7 @@ fun MainScreen(activity: ComponentActivity) {
     var dropHesitations by remember { mutableStateOf(true) }
     var noFinalPeriod by remember { mutableStateOf(false) }
     var fabScale by remember { mutableStateOf(1f) }
+    var fabOpacity by remember { mutableStateOf(SettingsRepository.FAB_OPACITY_DEFAULT) }
     var fabHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
     var brain by remember { mutableStateOf(SettingsRepository.BrainSettings()) }
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
@@ -128,6 +129,9 @@ fun MainScreen(activity: ComponentActivity) {
     LaunchedEffect(context) {
         SettingsRepository.fabScale(context).collect { fabScale = it }
     }
+    LaunchedEffect(Unit) {
+        SettingsRepository.fabOpacity(context).collect { fabOpacity = it }
+    }
     LaunchedEffect(context) {
         SettingsRepository.fabHiddenApps(context).collect { fabHidden = it }
     }
@@ -164,6 +168,10 @@ fun MainScreen(activity: ComponentActivity) {
                         page = Page.MAIN
                     },
                 )
+                return@Surface
+            }
+            if (page == Page.CONTEXT) {
+                BrainAboutEditor(about = brain.prompts.about, onClose = { page = Page.MAIN })
                 return@Surface
             }
             if (page == Page.HIDDEN_APPS) {
@@ -221,6 +229,8 @@ fun MainScreen(activity: ComponentActivity) {
                     onNoFinalPeriod = { scope.launch { SettingsRepository.setNoFinalPeriod(context, it) } },
                     fabScale = fabScale,
                     onFabScale = { scope.launch { SettingsRepository.setFabScale(context, it) } },
+                    fabOpacity = fabOpacity,
+                    onFabOpacity = { scope.launch { SettingsRepository.setFabOpacity(context, it) } },
                     fabGestures = fabGestures,
                     onFabGestures = { scope.launch { SettingsRepository.setFabGestures(context, it) } },
                     fabEdgeHandle = fabEdgeHandle,
@@ -230,6 +240,7 @@ fun MainScreen(activity: ComponentActivity) {
                     onRequestMicrophone = requestMicrophone,
                     onOpenAccessibilitySettings = openAccessibilitySettings,
                     brainSection = { BrainRow(brain = brain, onOpen = { page = Page.BRAIN }) },
+                    contextSection = { ContextRow(brain = brain, onOpen = { page = Page.CONTEXT }) },
                     onLanguageChanged = { activity.recreate() },
                     page = shown,
                     onOpen = {
@@ -354,7 +365,7 @@ private fun Header() {
 }
 
 /** The app's pages: the settings list, and the Brain and "hide in apps" pages opened from it. */
-private enum class Page { MAIN, BRAIN, HIDDEN_APPS }
+private enum class Page { MAIN, BRAIN, CONTEXT, HIDDEN_APPS }
 
 /**
  * Android 13+ shows notifications only with permission. Asked once, when the app is set

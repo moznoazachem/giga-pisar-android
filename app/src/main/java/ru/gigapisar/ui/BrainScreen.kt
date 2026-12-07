@@ -119,6 +119,20 @@ internal fun BrainRow(
     )
 }
 
+/** The "Context" row in the main settings list: what the person told about themselves, opens its page. */
+@Composable
+internal fun ContextRow(
+    brain: SettingsRepository.BrainSettings,
+    onOpen: () -> Unit,
+) {
+    OneRow(
+        title = stringResource(R.string.brain_about),
+        subtitle = brain.prompts.about?.lineSequence()?.firstOrNull()?.take(60) ?: stringResource(R.string.brain_about_empty),
+        modifier = Modifier.clickable(onClick = onOpen),
+        trailing = { OneChevron() },
+    )
+}
+
 private sealed interface Status {
     data object Idle : Status
 

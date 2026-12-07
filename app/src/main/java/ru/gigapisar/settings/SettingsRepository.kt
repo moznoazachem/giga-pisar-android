@@ -66,11 +66,20 @@ object SettingsRepository {
     private val sendKeyKey =
         booleanPreferencesKey("send_key")
 
+    private val takeChoicesKey = booleanPreferencesKey("take_choices")
+    private val takeChoiceSendKey = booleanPreferencesKey("take_choice_send")
+    private val takeChoiceTidyKey = booleanPreferencesKey("take_choice_tidy")
+    private val takeChoiceShortenKey = booleanPreferencesKey("take_choice_shorten")
+    private val takeChoiceTranslateKey = booleanPreferencesKey("take_choice_translate")
+
     private val keyModeKey =
         stringPreferencesKey("key_mode")
 
     private val keyBrainShortenKey =
         booleanPreferencesKey("key_brain_shorten")
+
+    private val fabOpacityKey =
+        floatPreferencesKey("fab_opacity")
 
     private val fabScaleKey =
         floatPreferencesKey("fab_scale")
@@ -106,6 +115,7 @@ object SettingsRepository {
 
     /** A page or two of rules is plenty; more only slows the model down. */
     const val BRAIN_PROMPT_MAX = 8000
+    const val BRAIN_ABOUT_MAX = 3000
 
     /** Before 0.2.16 one switch turned the whole Brain on; now each thing it does has its own. */
     private val brainEnabledKey = booleanPreferencesKey("brain_enabled")
@@ -121,6 +131,7 @@ object SettingsRepository {
     private val upperLanguageKey = stringPreferencesKey("upper_translate_language")
     private val brainSkipShortKey = booleanPreferencesKey("brain_skip_short")
     private val brainTranslateShortKey = booleanPreferencesKey("brain_translate_short")
+    private val brainAboutKey = stringPreferencesKey("brain_about")
 
     private fun brainPromptKey(kind: Brain.Kind) = stringPreferencesKey("brain_prompt_" + kind.name.lowercase())
 
@@ -203,8 +214,24 @@ object SettingsRepository {
     /** 44 dp across at rest: the smallest the button gets. */
     const val FAB_SCALE_MIN = 1f
 
-    /** 72 dp across at rest: a comfortable thumb target. */
-    const val FAB_SCALE_MAX = 72f / 44f
+    /** About 86 dp across at rest: a big thumb target. */
+    const val FAB_SCALE_MAX = 72f * 1.2f / 44f
+
+    /** How dense the clear glass of the floating button and its choices is: 0 is clear. */
+    fun fabOpacity(context: Context): Flow<Float> =
+        context.settingsDataStore.data.map { preferences ->
+            (preferences[fabOpacityKey] ?: FAB_OPACITY_DEFAULT).coerceIn(0f, FAB_OPACITY_MAX)
+        }
+
+    suspend fun setFabOpacity(
+        context: Context,
+        opacity: Float,
+    ) {
+        context.settingsDataStore.edit { it[fabOpacityKey] = opacity.coerceIn(0f, FAB_OPACITY_MAX) }
+    }
+
+    const val FAB_OPACITY_DEFAULT = 0.1f
+    const val FAB_OPACITY_MAX = 0.85f
 
     suspend fun setInsertionMode(
         context: Context,
@@ -228,6 +255,42 @@ object SettingsRepository {
         context.settingsDataStore.data.map { preferences ->
             preferences[volumeKeyEnabledKey] ?: true
         }
+
+    /**
+     * The buttons next to the floating button after a dictation by it: send, or swap the text
+     * for an edit by the Brain. Off until switched on; each button can be left out.
+     */
+    data class TakeChoices(
+        val enabled: Boolean = false,
+        val send: Boolean = true,
+        val tidy: Boolean = true,
+        val shorten: Boolean = true,
+        val translate: Boolean = true,
+    )
+
+    fun takeChoices(context: Context): Flow<TakeChoices> =
+        context.settingsDataStore.data.map { preferences ->
+            TakeChoices(
+                enabled = preferences[takeChoicesKey] ?: false,
+                send = preferences[takeChoiceSendKey] ?: true,
+                tidy = preferences[takeChoiceTidyKey] ?: true,
+                shorten = preferences[takeChoiceShortenKey] ?: true,
+                translate = preferences[takeChoiceTranslateKey] ?: true,
+            )
+        }
+
+    suspend fun setTakeChoices(
+        context: Context,
+        choices: TakeChoices,
+    ) {
+        context.settingsDataStore.edit {
+            it[takeChoicesKey] = choices.enabled
+            it[takeChoiceSendKey] = choices.send
+            it[takeChoiceTidyKey] = choices.tidy
+            it[takeChoiceShortenKey] = choices.shorten
+            it[takeChoiceTranslateKey] = choices.translate
+        }
+    }
 
     /** Volume up right after a dictation taps the messenger's "Send" button. */
     fun sendKey(context: Context): Flow<Boolean> =
@@ -462,6 +525,7 @@ object SettingsRepository {
                         tidy = preferences[brainPromptKey(Brain.Kind.TIDY)],
                         shorten = preferences[brainPromptKey(Brain.Kind.SHORTEN)],
                         translate = preferences[brainPromptKey(Brain.Kind.TRANSLATE)],
+                        about = preferences[brainAboutKey],
                     ),
                 providerId = preferences[brainProviderKey],
                 model = preferences[brainModelKey],
@@ -565,6 +629,15 @@ object SettingsRepository {
         enabled: Boolean,
     ) {
         context.settingsDataStore.edit { it[brainSkipShortKey] = enabled }
+    }
+
+    /** The person's note about themselves for the Brain; blank removes it. */
+    suspend fun setBrainAbout(
+        context: Context,
+        about: String,
+    ) {
+        val note = about.trim().take(BRAIN_ABOUT_MAX)
+        context.settingsDataStore.edit { if (note.isEmpty()) it.remove(brainAboutKey) else it[brainAboutKey] = note }
     }
 
     /** A rewritten body of the instructions; null or the standard text puts the standard one back. */
