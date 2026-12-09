@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import ru.gigapisar.R
 import kotlin.math.roundToInt
 
 /**
@@ -60,13 +61,103 @@ class TakeChoicesView(
         }
     }
 
-    /** While the Brain works on one of them, the buttons wait. */
-    fun setBusy(busy: Boolean) {
+    /** The icon a working button had before its spinner took its place. */
+    private var spinning: Pair<TextView, android.graphics.drawable.Drawable?>? = null
+
+    /**
+     * While the Brain works on one of them, the buttons wait; the one pressed ([id]) spins
+     * in place of its icon, so it is plain that the work has begun.
+     */
+    fun setBusy(
+        busy: Boolean,
+        id: String? = null,
+    ) {
+        spinning?.let { (chip, icon) ->
+            (chip.compoundDrawables[0] as? Spinner)?.stop()
+            chip.setCompoundDrawables(icon, null, null, null)
+        }
+        spinning = null
         for (i in 0 until childCount) {
             val child = getChildAt(i)
+            val working = busy && id != null && child.tag == id
             child.isEnabled = !busy
-            child.alpha = if (busy) 0.55f else 1f
+            child.alpha = if (busy && !working) 0.55f else 1f
+            if (working && child is TextView) {
+                val icon = child.compoundDrawables[0]
+                // The icon's own colour: white on "Send", the accent on the rest.
+                val spinner = Spinner(iconColorOf(child), dp(20), density)
+                child.setCompoundDrawables(spinner, null, null, null)
+                spinner.start(child)
+                spinning = child to icon
+            }
         }
+    }
+
+    private fun iconColorOf(chip: TextView): Int = chip.getTag(R.id.choice_icon_tint) as? Int ?: chip.currentTextColor
+
+    /** A ring with a gap, turning: drawn in the icon's place. */
+    private class Spinner(
+        color: Int,
+        private val size: Int,
+        density: Float,
+    ) : android.graphics.drawable.Drawable() {
+        private val paint =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = 2.5f * density
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                this.color = color
+            }
+        private var angle = 0f
+        private var animator: android.animation.ValueAnimator? = null
+
+        init {
+            setBounds(0, 0, size, size)
+        }
+
+        fun setColor(color: Int) {
+            paint.color = color
+        }
+
+        fun start(host: View) {
+            animator =
+                android.animation.ValueAnimator.ofFloat(0f, 360f).apply {
+                    duration = 900
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener {
+                        angle = it.animatedValue as Float
+                        host.invalidate()
+                    }
+                    start()
+                }
+        }
+
+        fun stop() {
+            animator?.cancel()
+            animator = null
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            val inset = paint.strokeWidth
+            val r = android.graphics.RectF(inset, inset, size - inset, size - inset)
+            canvas.drawArc(r, angle, 270f, false, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+
+        override fun getIntrinsicWidth(): Int = size
+
+        override fun getIntrinsicHeight(): Int = size
     }
 
     /** A finger slid on a button: the column follows it (deltas in screen pixels). */
@@ -166,6 +257,7 @@ class TakeChoicesView(
             isClickable = true
             isFocusable = false
             contentDescription = choice.label
+            setTag(R.id.choice_icon_tint, iconTint)
             setOnClickListener {
                 animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).withEndAction {
                     animate().scaleX(1f).scaleY(1f).setDuration(90).start()

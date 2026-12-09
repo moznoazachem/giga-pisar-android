@@ -738,8 +738,11 @@ class OverlayManager(
         updateWindow(view, layout)
     }
 
-    fun setChoicesBusy(busy: Boolean) {
-        choices?.setBusy(busy)
+    fun setChoicesBusy(
+        busy: Boolean,
+        id: String? = null,
+    ) {
+        choices?.setBusy(busy, id)
     }
 
     fun hideChoices() {

@@ -105,7 +105,7 @@
     <string name="lower_tidy">Tidied up</string>
     <string name="lower_short">Shortened</string>
     <string name="lower_translate">Translated</string>
-    <string name="lower_text_note">The floating button puts the text in the same way. Tap a name to read or change its instructions.</string>
+    <string name="lower_text_note">Tap a name to read or change its instructions.</string>
     <string name="lower_tap_title">A short press after a dictation</string>
     <string name="upper_title">What volume up does</string>
     <string name="upper_record">Records too</string>
@@ -319,8 +319,9 @@
     <string name="key_off_summary">Off. Works as a plain volume key</string>
     <string name="key_action">Your own action</string>
     <string name="key_action_empty">Tap the name and write what to do with the text</string>
-    <string name="key_action_page_lower">Volume down will put in the text the Brain has reworked as you write here. So will the floating button. On saving, the Brain offers its own wording.</string>
+    <string name="key_action_page_lower">Volume down will put in the text the Brain has reworked as you write here. On saving, the Brain offers its own wording.</string>
     <string name="key_action_page_upper">Press volume up briefly after a dictation, and the Brain does with the text what you write here. Another press puts it back. On saving, the Brain offers its own wording.</string>
+    <string name="key_action_page_fab">The floating button will put in the text the Brain has reworked as you write here. On saving, the Brain offers its own wording.</string>
     <string name="key_action_examples">Rewrite it for a close friend, casual, slang is fine\nTranslate into Chinese\nRewrite it politely and businesslike</string>
     <string name="lower_sum_custom">Records. Text with your own action</string>
     <string name="upper_sum_custom">Does your own action with the text after a dictation</string>

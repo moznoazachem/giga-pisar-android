@@ -167,8 +167,8 @@ fun MainScreen(activity: ComponentActivity) {
                 )
                 return@Surface
             }
-            KeyActionEditing.lower?.let { lower ->
-                KeyActionEditor(lower = lower, onClose = { KeyActionEditing.lower = null })
+            KeyActionEditing.of?.let { of ->
+                KeyActionEditor(of = of, onClose = { KeyActionEditing.of = null })
                 return@Surface
             }
             PromptEditing.kind?.let { kind ->
@@ -210,6 +210,18 @@ fun MainScreen(activity: ComponentActivity) {
                             onOpenBrain = { page = Page.BRAIN },
                         )
 
+                    SettingsPage.FAB_TEXT ->
+                        LowerKeyPage(
+                            brain = brain,
+                            fab = true,
+                            sendKey = sendKey,
+                            textField = textField,
+                            keyEnabled = volumeKeyEnabled,
+                            onSendKey = {},
+                            onEditPrompt = { editingPrompt = it },
+                            onOpenBrain = { page = Page.BRAIN },
+                        )
+
                     SettingsPage.KEY_UP ->
                         UpperKeyPage(brain = brain, onEditPrompt = { editingPrompt = it }, onOpenBrain = { page = Page.BRAIN })
 
@@ -227,6 +239,7 @@ fun MainScreen(activity: ComponentActivity) {
                     onVolumeKey = { scope.launch { SettingsRepository.setVolumeKeyEnabled(context, it) } },
                     lowerSummary = lowerKeySummary(brain, brainConnected, sendKey && textField && volumeKeyEnabled),
                     upperSummary = upperKeySummary(brain, brainConnected),
+                    fabSummary = lowerKeySummary(brain.forFab(), brainConnected, false),
                     onVibration = { scope.launch { SettingsRepository.setVibrationEnabled(context, it) } },
                     noClipboard = noClipboard,
                     onNoClipboard = { scope.launch { SettingsRepository.setNoClipboard(context, it) } },
@@ -258,7 +271,14 @@ fun MainScreen(activity: ComponentActivity) {
             if (settingsPage != SettingsPage.MAIN) {
                 // A page opened from the short list: its name, a way back, and its rows.
                 val isKeyPage = settingsPage == SettingsPage.KEY_DOWN || settingsPage == SettingsPage.KEY_UP
-                val goBack = { settingsPage = if (isKeyPage) keyPageFrom else SettingsPage.MAIN }
+                val goBack = {
+                    settingsPage =
+                        when {
+                            settingsPage == SettingsPage.FAB_TEXT -> SettingsPage.BUTTON
+                            isKeyPage -> keyPageFrom
+                            else -> SettingsPage.MAIN
+                        }
+                }
                 BackHandler(onBack = goBack)
                 Column(
                     modifier =
@@ -284,6 +304,7 @@ fun MainScreen(activity: ComponentActivity) {
                                     SettingsPage.KEY_DOWN ->
                                         if (keyPageFrom == SettingsPage.BUTTON) R.string.take_text_title else R.string.key_down_title
                                     SettingsPage.KEY_UP -> R.string.key_up_title
+                                    SettingsPage.FAB_TEXT -> R.string.take_text_title
                                     SettingsPage.TEXT -> R.string.settings_text
                                     else -> R.string.section_about
                                 },

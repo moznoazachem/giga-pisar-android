@@ -1036,7 +1036,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
      * called off the main thread. On failure returns the text to insert as is and the reason.
      */
     private fun applyBrain(text: String): BrainOutcome {
-        val settings = brainSettings
+        val settings = takeSettings()
         if (text.isBlank() || Brain.plainTakes) return BrainOutcome(text)
         val target = brainTarget(settings) ?: return BrainOutcome(text)
         // With voice commands off, "Писарь, …" is ordinary speech.
@@ -1263,7 +1263,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             // The key is set to the edit volume down makes, and this take went without it (a
             // short take is left alone): the key asks for it. Set to "as said", it never does.
             settings.upper.edit != null ->
-                makeUpperVersion(take, settings.lower, settings.lowerLanguage, command = settings.lowerAction.takeIf { settings.lower == TakeEdit.CUSTOM })
+                takeSettings().let { made ->
+                    makeUpperVersion(take, made.lower, made.lowerLanguage, command = made.lowerAction.takeIf { made.lower == TakeEdit.CUSTOM })
+                }
             // Nothing to swap; [upperHasWork] keeps the key from getting here.
             else -> Unit
         }
@@ -1312,9 +1314,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         // One edit at a time, and no sending of a text that is about to change.
         brainArmedUntil = 0L
         sendArmedUntil = 0L
-        pill.showProcessing()
+        // A button of the column shows the work on itself; the pill is for volume up.
+        if (choiceId == null) pill.showProcessing()
         buzz()
-        overlay.setChoicesBusy(true)
+        overlay.setChoicesBusy(true, choiceId)
 
         brainJob =
             serviceScope.launch(Dispatchers.IO) {
@@ -1379,6 +1382,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                             if (choiceId != null && overlay.choicesShown) {
                                 // "Undo" is in the column now, as one of its buttons.
                                 overlay.updateChoices(takeChoiceList(take))
+                            } else if (choiceId != null) {
+                                // The column went meanwhile: it comes back with "Undo" in it, no pill.
+                                showTakeChoices()
                             } else {
                                 offerUndo(answer, before, take.insertion)
                             }
@@ -1651,13 +1657,20 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
     }
 
-    private val hideChoicesRunnable = Runnable { hideTakeChoices() }
+    private val hideChoicesRunnable =
+        Runnable {
+            // Not while the Brain works on a button of it: the answer comes back to the column.
+            if (brainJob?.isActive == true && overlay.choicesShown) scheduleChoicesHide() else hideTakeChoices()
+        }
 
     /**
      * The column of buttons next to the floating button after a dictation by it: "Send" and,
      * with the Brain set up, the edits it can make of the words as said. Each one is in the
      * settings; an edit the dictation already went in with is left out.
      */
+    /** The settings the last take went in by: the floating button has its own text after a dictation. */
+    private fun takeSettings(): SettingsRepository.BrainSettings = if (takeFromFab) brainSettings.forFab() else brainSettings
+
     /** A take by the floating button gets the column of buttons after it, if it is on. */
     private fun columnFollows(insertion: TextInserter.Insertion?): Boolean =
         insertion != null && takeFromFab && focusedNode?.isPassword != true &&
@@ -1679,7 +1692,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private fun takeChoiceList(take: Take?): List<TakeChoicesView.Choice> {
         val choices = takeChoices
         val brain = take != null && brainTarget(brainSettings) != null
-        val went = if (take != null && take.lower != take.original) brainSettings.lower else TakeEdit.NONE
+        val went = if (take != null && take.lower != take.original) takeSettings().lower else TakeEdit.NONE
         val list = mutableListOf<TakeChoicesView.Choice>()
         if (choices.send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
         if (brain && choices.tidy && went != TakeEdit.TIDY) {

@@ -62,6 +62,7 @@ internal fun SettingsList(
     volumeKeyEnabled: Boolean,
     lowerSummary: String = "",
     upperSummary: String = "",
+    fabSummary: String = "",
     vibrationEnabled: Boolean,
     noClipboard: Boolean = false,
     simpleSyntax: Boolean = false,
@@ -199,13 +200,13 @@ internal fun SettingsList(
                     Spacer(modifier = Modifier.height(8.dp))
                     Group { row { FabHiddenAppsRow(names = hiddenAppNames, onOpen = onOpenHiddenApps) } }
                     Spacer(modifier = Modifier.height(8.dp))
-                    // The button puts the text in the way volume down does: the same page.
+                    // The button's own choice of what goes in, apart from volume down's.
                     Group {
                         row {
                             OneRow(
                                 title = stringResource(R.string.take_text_title),
-                                subtitle = lowerSummary,
-                                modifier = Modifier.clickable { onOpen(SettingsPage.KEY_DOWN) },
+                                subtitle = fabSummary,
+                                modifier = Modifier.clickable { onOpen(SettingsPage.FAB_TEXT) },
                                 trailing = { OneChevron() },
                             )
                         }
@@ -230,7 +231,7 @@ internal fun SettingsList(
             }
 
             // Drawn by the main screen: they need the Brain settings, not this list's switches.
-            SettingsPage.KEY_DOWN, SettingsPage.KEY_UP -> Unit
+            SettingsPage.KEY_DOWN, SettingsPage.KEY_UP, SettingsPage.FAB_TEXT -> Unit
 
             SettingsPage.TEXT -> {
                 Group {
@@ -290,7 +291,7 @@ internal fun SettingsList(
 }
 
 /** The pages of the settings: the short main list and what its rows open. */
-internal enum class SettingsPage { MAIN, BUTTON, KEYS, KEY_DOWN, KEY_UP, TEXT, ABOUT }
+internal enum class SettingsPage { MAIN, BUTTON, KEYS, KEY_DOWN, KEY_UP, FAB_TEXT, TEXT, ABOUT }
 
 /**
  * A row that does two things, as Wi-Fi does in the phone's settings: a tap on the switch turns

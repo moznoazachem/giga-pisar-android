@@ -1,8 +1,8 @@
 package ru.gigapisar.settings
 
 import android.content.Context
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -137,6 +137,11 @@ object SettingsRepository {
     private val upperKeyKey = stringPreferencesKey("upper_key")
     private val lowerActionKey = stringPreferencesKey("lower_custom_action")
     private val lowerKeyOnKey = booleanPreferencesKey("lower_key_on")
+
+    // The floating button's own text after a dictation; until touched, it is volume down's.
+    private val fabEditKey = stringPreferencesKey("fab_edit")
+    private val fabLanguageKey = stringPreferencesKey("fab_translate_language")
+    private val fabActionKey = stringPreferencesKey("fab_custom_action")
     private val upperKeyOnKey = booleanPreferencesKey("upper_key_on")
     private val upperActionKey = stringPreferencesKey("upper_custom_action")
     private val upperLanguageKey = stringPreferencesKey("upper_translate_language")
@@ -509,9 +514,16 @@ object SettingsRepository {
         val upperOn: Boolean = true,
         /** What volume up is set to do, kept while its switch is off ([upper] is VOLUME then). */
         val upperPicked: UpperKey = UpperKey.RECORD,
+        /** What the floating button puts in: set apart from volume down's. */
+        val fab: TakeEdit = TakeEdit.NONE,
+        val fabLanguage: String = "",
+        val fabAction: String = "",
     ) {
         /** Something is switched on for the Brain to do. */
-        val inUse: Boolean get() = commands || lower != TakeEdit.NONE || upper.edit != null
+        val inUse: Boolean get() = commands || lower != TakeEdit.NONE || fab != TakeEdit.NONE || upper.edit != null
+
+        /** The same settings with the floating button's text after a dictation in volume down's place. */
+        fun forFab(): BrainSettings = copy(lower = fab, lowerLanguage = fabLanguage, lowerAction = fabAction)
 
         /**
          * The edit volume up makes of the words as said; null when it has none of its own and
@@ -571,6 +583,9 @@ object SettingsRepository {
                 skipShort = preferences[brainSkipShortKey] ?: true,
                 on = preferences[brainOnKey] ?: true,
                 lowerAction = preferences[lowerActionKey].orEmpty(),
+                fab = named(TakeEdit.entries, preferences[fabEditKey]) ?: lowerEdit(preferences),
+                fabLanguage = language(preferences[fabLanguageKey] ?: preferences[brainTranslateLanguageKey]),
+                fabAction = preferences[fabActionKey] ?: preferences[lowerActionKey].orEmpty(),
                 upperAction = preferences[upperActionKey].orEmpty(),
                 translateShort = preferences[brainTranslateShortKey] == true,
                 prompts =
@@ -614,6 +629,7 @@ object SettingsRepository {
     ) {
         context.settingsDataStore.edit {
             if (lower) {
+                keepFab(it)
                 it[lowerActionKey] = action
                 it[lowerEditKey] = TakeEdit.CUSTOM.name
             } else {
@@ -683,8 +699,47 @@ object SettingsRepository {
         edit: TakeEdit,
     ) {
         context.settingsDataStore.edit {
+            keepFab(it)
             it[upperKeyKey] = upperKey(it).name
             it[lowerEditKey] = edit.name
+        }
+    }
+
+    /** Before volume down changes: the floating button, still following it, keeps what it had. */
+    private fun keepFab(preferences: MutablePreferences) {
+        if (preferences[fabEditKey] == null) preferences[fabEditKey] = lowerEdit(preferences).name
+        if (preferences[fabLanguageKey] == null) preferences[fabLanguageKey] = language(preferences[brainTranslateLanguageKey])
+        if (preferences[fabActionKey] == null) preferences[fabActionKey] = preferences[lowerActionKey].orEmpty()
+    }
+
+    suspend fun setFabEdit(
+        context: Context,
+        edit: TakeEdit,
+    ) {
+        context.settingsDataStore.edit {
+            keepFab(it)
+            it[fabEditKey] = edit.name
+        }
+    }
+
+    suspend fun setFabLanguage(
+        context: Context,
+        language: String,
+    ) {
+        context.settingsDataStore.edit {
+            keepFab(it)
+            it[fabLanguageKey] = language
+        }
+    }
+
+    suspend fun setFabAction(
+        context: Context,
+        action: String,
+    ) {
+        context.settingsDataStore.edit {
+            keepFab(it)
+            it[fabActionKey] = action
+            it[fabEditKey] = TakeEdit.CUSTOM.name
         }
     }
 
@@ -705,6 +760,7 @@ object SettingsRepository {
         language: String,
     ) {
         context.settingsDataStore.edit {
+            keepFab(it)
             // Volume up shared this language until now: it keeps the one it had.
             if (it[upperLanguageKey] == null) it[upperLanguageKey] = language(it[brainTranslateLanguageKey])
             it[brainTranslateLanguageKey] = language

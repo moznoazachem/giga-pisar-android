@@ -52,8 +52,11 @@ internal object PromptEditing {
 }
 
 /** Which volume key's own action is open: true for volume down, false for up, null for none. */
+/** Whose "your own action" is being written. */
+internal enum class ActionOf { LOWER, UPPER, FAB }
+
 internal object KeyActionEditing {
-    var lower by mutableStateOf<Boolean?>(null)
+    var of by mutableStateOf<ActionOf?>(null)
 }
 
 /** Which button of one's own is open in its editor: -1 for a new one, null for none. */
@@ -242,7 +245,7 @@ internal fun CustomChoiceEditor(
  */
 @Composable
 internal fun KeyActionEditor(
-    lower: Boolean,
+    of: ActionOf,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -251,7 +254,12 @@ internal fun KeyActionEditor(
     val keyboard = LocalSoftwareKeyboardController.current
     val loaded by SettingsRepository.brain(context).collectAsState(initial = null)
     val brain = loaded ?: return
-    val initial = if (lower) brain.lowerAction else brain.upperAction
+    val initial =
+        when (of) {
+            ActionOf.LOWER -> brain.lowerAction
+            ActionOf.UPPER -> brain.upperAction
+            ActionOf.FAB -> brain.fabAction
+        }
     var instruction by rememberSaveable { mutableStateOf(initial) }
     var proposal by rememberSaveable { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -259,7 +267,12 @@ internal fun KeyActionEditor(
 
     fun save(value: String) {
         scope.launch {
-            SettingsRepository.setKeyAction(context, lower, value.trim().take(SettingsRepository.CUSTOM_CHOICE_INSTRUCTION_MAX))
+            val action = value.trim().take(SettingsRepository.CUSTOM_CHOICE_INSTRUCTION_MAX)
+            if (of == ActionOf.FAB) {
+                SettingsRepository.setFabAction(context, action)
+            } else {
+                SettingsRepository.setKeyAction(context, of == ActionOf.LOWER, action)
+            }
             onClose()
         }
     }
@@ -279,7 +292,13 @@ internal fun KeyActionEditor(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         ) {
             Text(
-                stringResource(if (lower) R.string.key_action_page_lower else R.string.key_action_page_upper),
+                stringResource(
+                    when (of) {
+                        ActionOf.LOWER -> R.string.key_action_page_lower
+                        ActionOf.UPPER -> R.string.key_action_page_upper
+                        ActionOf.FAB -> R.string.key_action_page_fab
+                    },
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )

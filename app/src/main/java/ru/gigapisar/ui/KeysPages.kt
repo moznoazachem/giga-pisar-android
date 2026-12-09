@@ -1,6 +1,9 @@
 package ru.gigapisar.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -106,11 +109,12 @@ private val edits =
 
 /**
  * Volume down: it always records, so the page is about what the dictation goes in as and
- * whether a short press sends it. The floating button puts the text in the same way.
+ * whether a short press sends it. With [fab], the same choice for the floating button, its own.
  */
 @Composable
 internal fun LowerKeyPage(
     brain: SettingsRepository.BrainSettings,
+    fab: Boolean = false,
     sendKey: Boolean,
     textField: Boolean,
     keyEnabled: Boolean,
@@ -121,20 +125,26 @@ internal fun LowerKeyPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ready = brainReady(context, brain)
-    val lower = if (ready) brain.lower else TakeEdit.NONE
+    val lower = if (!ready) TakeEdit.NONE else if (fab) brain.fab else brain.lower
+    val setEdit: suspend (TakeEdit) -> Unit = { edit ->
+        if (fab) SettingsRepository.setFabEdit(context, edit) else SettingsRepository.setLowerEdit(context, edit)
+    }
 
-    SettingsGroup(
-        rows =
-            listOf<@Composable () -> Unit>({
-                OneRow(title = stringResource(R.string.lower_hold), subtitle = stringResource(R.string.lower_hold_hint))
-            }),
-    )
-
-    SectionTitle(R.string.lower_text_title)
+    if (!fab) {
+        SettingsGroup(
+            rows =
+                listOf<@Composable () -> Unit>({
+                    OneRow(title = stringResource(R.string.lower_hold), subtitle = stringResource(R.string.lower_hold_hint))
+                }),
+        )
+        SectionTitle(R.string.lower_text_title)
+    } else {
+        Spacer(modifier = Modifier.height(8.dp))
+    }
     val rows = mutableListOf<@Composable () -> Unit>()
     rows += {
         ChoiceRow(R.string.lower_plain, R.string.lower_plain_hint, lower == TakeEdit.NONE) {
-            scope.launch { SettingsRepository.setLowerEdit(context, TakeEdit.NONE) }
+            scope.launch { setEdit(TakeEdit.NONE) }
         }
     }
     val titles =
@@ -146,15 +156,17 @@ internal fun LowerKeyPage(
                 subtitle = stringResource(hint),
                 own = brain.prompts.of(kind) != null,
                 selected = lower == edit,
-                onSelect = { scope.launch { SettingsRepository.setLowerEdit(context, edit) } },
+                onSelect = { scope.launch { setEdit(edit) } },
                 onOpen = { onEditPrompt(kind) },
                 enabled = ready,
             )
         }
         if (edit == TakeEdit.TRANSLATE && lower == TakeEdit.TRANSLATE) {
             rows += {
-                TranslateLanguageRow(language = brain.lowerLanguage) { language ->
-                    scope.launch { SettingsRepository.setLowerLanguage(context, language) }
+                TranslateLanguageRow(language = if (fab) brain.fabLanguage else brain.lowerLanguage) { language ->
+                    scope.launch {
+                        if (fab) SettingsRepository.setFabLanguage(context, language) else SettingsRepository.setLowerLanguage(context, language)
+                    }
                 }
             }
             rows += {
@@ -169,8 +181,13 @@ internal fun LowerKeyPage(
         }
     }
     rows += {
-        KeyActionRow(action = brain.lowerAction, selected = lower == TakeEdit.CUSTOM, enabled = ready, lowerKey = true) {
-            scope.launch { SettingsRepository.setLowerEdit(context, TakeEdit.CUSTOM) }
+        KeyActionRow(
+            action = if (fab) brain.fabAction else brain.lowerAction,
+            selected = lower == TakeEdit.CUSTOM,
+            enabled = ready,
+            of = if (fab) ActionOf.FAB else ActionOf.LOWER,
+        ) {
+            scope.launch { setEdit(TakeEdit.CUSTOM) }
         }
     }
     // A translation is wanted for a short take too, so the switch has nothing to say then.
@@ -188,7 +205,7 @@ internal fun LowerKeyPage(
     SettingsGroup(rows = rows, note = stringResource(R.string.lower_text_note))
     if (!ready) ConnectBrainRow(onOpenBrain)
 
-    if (textField && keyEnabled) {
+    if (textField && keyEnabled && !fab) {
         SectionTitle(R.string.lower_tap_title)
         SettingsGroup(
             rows =
@@ -261,7 +278,7 @@ internal fun UpperKeyPage(
         }
     }
     rows += {
-        KeyActionRow(action = brain.upperAction, selected = upper == UpperKey.CUSTOM, enabled = ready, lowerKey = false) {
+        KeyActionRow(action = brain.upperAction, selected = upper == UpperKey.CUSTOM, enabled = ready, of = ActionOf.UPPER) {
             pick(UpperKey.CUSTOM)
         }
     }
@@ -283,7 +300,7 @@ private fun KeyActionRow(
     action: String,
     selected: Boolean,
     enabled: Boolean,
-    lowerKey: Boolean,
+    of: ActionOf,
     onSelect: () -> Unit,
 ) {
     ChoiceAndOpenRow(
@@ -293,8 +310,8 @@ private fun KeyActionRow(
                 ?: stringResource(R.string.key_action_empty),
         own = false,
         selected = selected,
-        onSelect = { if (action.isBlank()) KeyActionEditing.lower = lowerKey else onSelect() },
-        onOpen = { KeyActionEditing.lower = lowerKey },
+        onSelect = { if (action.isBlank()) KeyActionEditing.of = of else onSelect() },
+        onOpen = { KeyActionEditing.of = of },
         enabled = enabled,
     )
 }

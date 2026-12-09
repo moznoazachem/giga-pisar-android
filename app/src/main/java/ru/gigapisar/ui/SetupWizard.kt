@@ -1,5 +1,6 @@
 package ru.gigapisar.ui
 
+import android.widget.EditText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,8 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,12 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.gigapisar.R
 import ru.gigapisar.model.ModelDownload
 import ru.gigapisar.model.ModelManager
+import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * First-run setup: until the app can work, the screen shows only the next step, one
@@ -281,7 +282,6 @@ internal fun ReadyCard(
     sendKey: Boolean = false,
 ) {
     val context = LocalContext.current
-    var sample by remember { mutableStateOf("") }
     val hint =
         when {
             volumeKeyEnabled && sendKey -> R.string.ready_text_send
@@ -312,19 +312,30 @@ internal fun ReadyCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextField(
-                value = sample,
-                onValueChange = { sample = it },
-                placeholder = { Text(context.getString(R.string.ready_try_here)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors =
-                    TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.background,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
+            // A plain Android field, as in a messenger: a Compose field takes the text the
+            // service writes in, then the keyboard puts its own old copy back over it.
+            val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
+            val hintColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+            AndroidView(
+                factory = { ctx ->
+                    EditText(ctx).apply {
+                        background = null
+                        setHint(R.string.ready_try_here)
+                        textSize = 16f
+                        minLines = 1
+                        val pad = (16 * ctx.resources.displayMetrics.density).toInt()
+                        setPadding(pad, pad, pad, pad)
+                    }
+                },
+                update = { field ->
+                    field.setTextColor(textColor)
+                    field.setHintTextColor(hintColor)
+                },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.background),
             )
         }
     }
