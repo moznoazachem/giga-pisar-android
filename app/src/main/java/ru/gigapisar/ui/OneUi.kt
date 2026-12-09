@@ -3,6 +3,8 @@ package ru.gigapisar.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -134,6 +136,27 @@ internal fun OneSwitch(checked: Boolean) {
         ) {
             Box(modifier = Modifier.offset(x = shift).size(17.dp).clip(CircleShape).background(Color.White))
         }
+    }
+}
+
+/**
+ * The switch that only the switch itself turns: a tap on the row's name does nothing, so
+ * reading the settings never flips one by accident.
+ */
+@Composable
+internal fun OneSwitchTarget(
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .padding(start = 4.dp, top = 10.dp, bottom = 10.dp, end = 0.dp),
+    ) {
+        OneSwitch(checked)
     }
 }
 

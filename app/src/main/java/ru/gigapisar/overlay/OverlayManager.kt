@@ -36,7 +36,14 @@ class OverlayManager(
         private const val BAR_MIN_DP = 100
 
         /** A thrown button glides on like a puck on ice: this far ahead per unit of speed (ms). */
-        private const val GLIDE_PROJECT_MS = 160f
+        private const val GLIDE_PROJECT_MS = 80f
+
+        /** Slower than this when let go (dp per ms) is a move, not a throw: the button stays put. */
+        private const val MIN_THROW_DP_PER_MS = 0.5f
+
+        /** How far the column of buttons after a dictation was moved from its usual place. */
+        private const val CHOICES_INWARD_KEY = "choices_inward"
+        private const val CHOICES_AWAY_KEY = "choices_away"
         private const val GLIDE_MS = 260L
 
         /** A dragged button trails the finger by about this much: it is heavy and never jumps. */
@@ -581,6 +588,18 @@ class OverlayManager(
 
     private var choices: TakeChoicesView? = null
 
+    /** Where the column is and where it would be if never moved: for moving and shrinking it. */
+    private class ChoicesPlace(
+        val layout: WindowManager.LayoutParams,
+        var homeX: Int,
+        var homeY: Int,
+        val inwardSign: Int,
+        val awaySign: Int,
+    )
+
+    private var choicesPlace: ChoicesPlace? = null
+    private var choicesPick: ((TakeChoicesView.Choice) -> Unit)? = null
+
     /** Whether the buttons after a dictation are on screen. */
     val choicesShown: Boolean get() = choices?.parent != null
 
@@ -592,6 +611,7 @@ class OverlayManager(
         list: List<TakeChoicesView.Choice>,
         onPick: (TakeChoicesView.Choice) -> Unit,
         onOutside: () -> Unit,
+        onMoved: () -> Unit = {},
     ) {
         hideChoices()
         if (!attached || list.isEmpty()) return
@@ -613,6 +633,21 @@ class OverlayManager(
         val radius = (RecordingButton.IDLE_RADIUS_DP * scale * density).roundToInt()
         val gap = (2 * density).roundToInt()
         val above = centerY - radius - gap - height
+        val upward = above >= statusBarHeight()
+        val maxX = maxOf(0, bounds.width - width)
+        val maxY = maxOf(0, bounds.height - height)
+        // The usual place, by the button; the column then goes where it was last moved to,
+        // counted toward the middle of the screen and away from the button, so it still fits
+        // when the button has changed sides.
+        val pad = view.paddingLeft
+        val homeX = (if (right) centerX + radius + pad - width else centerX - radius - pad).coerceIn(0, maxX)
+        val homeY = if (upward) above else (centerY + radius + gap).coerceAtMost(maxY)
+        val inwardSign = if (right) -1 else 1
+        val awaySign = if (upward) -1 else 1
+        val prefs = service.getSharedPreferences(POSITION_PREFERENCES, Context.MODE_PRIVATE)
+        val inward = prefs.getInt(CHOICES_INWARD_KEY, 0)
+        val away = prefs.getInt(CHOICES_AWAY_KEY, 0)
+        lateinit var place: ChoicesPlace
         val layout =
             WindowManager
                 .LayoutParams(
@@ -627,16 +662,80 @@ class OverlayManager(
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
                     // The column's padding is the shadow's room: the buttons line up with the circle.
-                    val pad = view.paddingLeft
-                    x = (if (right) centerX + radius + pad - width else centerX - radius - pad).coerceIn(0, maxOf(0, bounds.width - width))
-                    y = if (above >= statusBarHeight()) above else (centerY + radius + gap).coerceAtMost(maxOf(0, bounds.height - height))
+                    x = (homeX + inward * inwardSign).coerceIn(0, maxX)
+                    y = (homeY + away * awaySign).coerceIn(0, maxY)
                 }
+        // A finger that slides on a button takes the whole column along instead of pressing it.
+        var fromX = 0f
+        var fromY = 0f
+        view.onDragStart = {
+            fromX = layout.x.toFloat()
+            fromY = layout.y.toFloat()
+        }
+        view.onDrag = { dx, dy ->
+            fromX = (fromX + dx).coerceIn(0f, maxX.toFloat())
+            fromY = (fromY + dy).coerceIn(0f, maxY.toFloat())
+            layout.x = fromX.roundToInt()
+            layout.y = fromY.roundToInt()
+            updateWindow(view, layout)
+            onMoved()
+        }
+        place = ChoicesPlace(layout, homeX, homeY, inwardSign, awaySign)
+        view.onDragEnd = {
+            prefs
+                .edit()
+                .putInt(CHOICES_INWARD_KEY, (layout.x - place.homeX) * place.inwardSign)
+                .putInt(CHOICES_AWAY_KEY, (layout.y - place.homeY) * place.awaySign)
+                .apply()
+        }
         view.alpha = 0f
-        view.translationY = (if (above >= statusBarHeight()) 12 else -12) * density
+        view.translationY = (if (upward) 12 else -12) * density
         addWindow(view, layout)
         if (view.parent == null) return
         choices = view
+        choicesPlace = place
+        choicesPick = onPick
         view.animate().alpha(1f).translationY(0f).setDuration(160).start()
+    }
+
+    /**
+     * The column after an edit or an undo: used buttons go, "Undo" comes and goes. It changes in
+     * place: the end by the floating button and the side the buttons line up on stay put.
+     */
+    fun updateChoices(list: List<TakeChoicesView.Choice>) {
+        val view = choices ?: return
+        val place = choicesPlace ?: return
+        val pick = choicesPick ?: return
+        if (list.isEmpty()) {
+            hideChoices()
+            return
+        }
+        view.setChoices(list, pick)
+        val bounds = getScreenBounds()
+        view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(bounds.width, android.view.View.MeasureSpec.AT_MOST),
+            android.view.View.MeasureSpec.makeMeasureSpec(bounds.height, android.view.View.MeasureSpec.AT_MOST),
+        )
+        val width = view.measuredWidth + (4 * density).roundToInt()
+        val height = view.measuredHeight
+        val layout = place.layout
+        if (place.inwardSign < 0) {
+            // On the right: the right edge stays.
+            val grow = width - layout.width
+            layout.x -= grow
+            place.homeX -= grow
+        }
+        if (place.awaySign < 0) {
+            // Above the button: the bottom stays.
+            val grow = height - layout.height
+            layout.y -= grow
+            place.homeY -= grow
+        }
+        layout.width = width
+        layout.height = height
+        layout.x = layout.x.coerceIn(0, maxOf(0, bounds.width - width))
+        layout.y = layout.y.coerceIn(0, maxOf(0, bounds.height - height))
+        updateWindow(view, layout)
     }
 
     fun setChoicesBusy(busy: Boolean) {
@@ -646,6 +745,8 @@ class OverlayManager(
     fun hideChoices() {
         val view = choices ?: return
         choices = null
+        choicesPlace = null
+        choicesPick = null
         view.animate().cancel()
         removeWindow(view)
     }
@@ -855,8 +956,10 @@ class OverlayManager(
         val maxY = (bounds.height - size).coerceAtLeast(0).toFloat()
         // A pause before letting go is no throw.
         val idle = android.os.SystemClock.uptimeMillis() - flingAt > 80
-        val vx = if (idle) 0f else flingVx
-        val vy = if (idle) 0f else flingVy
+        // Nor is a slow move: only a real throw sends the button on.
+        val slow = kotlin.math.hypot(flingVx, flingVy) < MIN_THROW_DP_PER_MS * density
+        val vx = if (idle || slow) 0f else flingVx
+        val vy = if (idle || slow) 0f else flingVy
         val fromX = params.x.toFloat()
         val fromY = params.y.toFloat()
         val aimX = dragX + vx * GLIDE_PROJECT_MS

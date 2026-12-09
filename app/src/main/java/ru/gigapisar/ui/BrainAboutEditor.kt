@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.gigapisar.R
 import ru.gigapisar.brain.Brain
+import ru.gigapisar.brain.BrainRefine
 import ru.gigapisar.settings.SettingsRepository
 
 /**
@@ -56,6 +58,17 @@ internal fun BrainAboutEditor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf(about.orEmpty()) }
+    // "Is this what you meant?": the Brain's tidy version of the text, offered before saving.
+    var proposal by rememberSaveable { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    // Saved as is once the person has seen the Brain's version and edited it.
+    var reviewed by rememberSaveable { mutableStateOf(false) }
+    fun saveAndClose(value: String) {
+        scope.launch {
+            SettingsRepository.setBrainAbout(context, value)
+            onClose()
+        }
+    }
     // What is dictated into this page goes in as spoken: the Brain would shorten or translate it.
     // Only while the page is in front: left open in the background, it must not hold the Brain off.
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -102,7 +115,10 @@ internal fun BrainAboutEditor(
             )
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it.take(SettingsRepository.BRAIN_ABOUT_MAX) },
+                onValueChange = {
+                    text = it.take(SettingsRepository.BRAIN_ABOUT_MAX)
+                    proposal = null
+                },
                 textStyle = MaterialTheme.typography.bodyMedium,
                 minLines = 7,
                 shape = RoundedCornerShape(26.dp),
@@ -114,6 +130,18 @@ internal fun BrainAboutEditor(
                     ),
                 modifier = Modifier.fillMaxWidth(),
             )
+            proposal?.let { offered ->
+                MeantCard(
+                    proposal = offered,
+                    onAccept = { proposal = null; saveAndClose(offered.take(SettingsRepository.BRAIN_ABOUT_MAX)) },
+                    onEdit = {
+                        text = offered.take(SettingsRepository.BRAIN_ABOUT_MAX)
+                        reviewed = true
+                        proposal = null
+                    },
+                    onKeep = { proposal = null; saveAndClose(text) },
+                )
+            }
             // The example stands apart from the field: inside it, it looked like text ready to be saved.
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -150,14 +178,30 @@ internal fun BrainAboutEditor(
             }
             Button(
                 onClick = {
+                    if (reviewed || text.isBlank()) {
+                        saveAndClose(text)
+                        return@Button
+                    }
+                    checking = true
                     scope.launch {
-                        SettingsRepository.setBrainAbout(context, text)
-                        onClose()
+                        val answer =
+                            try {
+                                BrainRefine.refine(context, text, BrainRefine.Kind.ABOUT) ?: text
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(context, context.getString(R.string.brain_meant_failed), android.widget.Toast.LENGTH_LONG).show()
+                                null
+                            }
+                        checking = false
+                        when {
+                            answer == null -> saveAndClose(text)
+                            answer.trim() == text.trim() -> saveAndClose(text)
+                            else -> proposal = answer
+                        }
                     }
                 },
-                enabled = text.trim() != about.orEmpty().trim(),
+                enabled = !checking && text.trim() != about.orEmpty().trim(),
             ) {
-                Text(stringResource(R.string.brain_prompt_save))
+                Text(stringResource(if (checking) R.string.brain_meant_checking else R.string.brain_prompt_save))
             }
         }
     }

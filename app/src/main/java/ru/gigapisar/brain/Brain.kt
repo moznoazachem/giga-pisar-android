@@ -290,6 +290,12 @@ object Brain {
     private const val KEEP_LANGUAGE =
         "\n\nThe dictation is not in Russian. Write the message in the language of the dictation, do not translate it into Russian."
 
+    /** Mostly not Cyrillic: a translation into English, Chinese or anything else stays in it. */
+    fun notRussian(text: String): Boolean {
+        val letters = text.filter { it.isLetter() }
+        return letters.isNotEmpty() && letters.count { Character.UnicodeBlock.of(it) == Character.UnicodeBlock.CYRILLIC } * 2 < letters.length
+    }
+
     fun mostlyLatin(text: String): Boolean {
         val letters = text.filter { it.isLetter() }
         return letters.isNotEmpty() && letters.count { it.code < 128 } * 2 > letters.length
@@ -365,7 +371,7 @@ object Brain {
             when {
                 command != null -> "${COMMAND.text(custom.command)}\n\nКоманда пользователя к тексту: $command."
                 translating -> translatePrompt(translateTo!!.trim(), custom.translate) + if (shortTranslation) shortTranslation(body) else ""
-                shortening -> SHORTEN.text(custom.shorten) + lengthTarget(body) + if (mostlyLatin(body)) KEEP_LANGUAGE else ""
+                shortening -> SHORTEN.text(custom.shorten) + lengthTarget(body) + if (notRussian(body)) KEEP_LANGUAGE else ""
                 else -> TIDY.text(custom.tidy)
             }
             .let { it + aboutNote(custom.about) }

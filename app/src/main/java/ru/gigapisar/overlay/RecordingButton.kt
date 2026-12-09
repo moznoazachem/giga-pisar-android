@@ -49,6 +49,9 @@ class RecordingButton(
          */
         const val DRAG_WINDOW_MS = 450L
 
+        /** About 2 mm on any screen. */
+        const val DRAG_SLOP_DP = 13f
+
         /** A touch becomes a recording after this long, so pulling or moving the button records nothing. */
         private const val HOLD_DELAY_MS = 160L
         private const val VISIBILITY_ANIMATION_DURATION = 180L
@@ -68,6 +71,13 @@ class RecordingButton(
 
     private val touchSlop =
         ViewConfiguration.get(context).scaledTouchSlop
+
+    /**
+     * How far the finger has to go before a press becomes a move: about 2 mm, so a thumb that
+     * rolls a little while pressing still records instead of shoving the button aside.
+     */
+    private val dragSlop =
+        maxOf(touchSlop.toFloat(), DRAG_SLOP_DP * density)
 
     private var state = State.IDLE
 
@@ -364,7 +374,7 @@ class RecordingButton(
                         }
                         if (!recordingForCurrentGesture) {
                             // Still waiting to become a recording: a move makes it a drag instead.
-                            if (holdPending && (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop)) {
+                            if (holdPending && (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop)) {
                                 startDrag(event)
                             }
                             return true
@@ -374,7 +384,7 @@ class RecordingButton(
                         // Only a quick move right after the touch moves the button; later the
                         // finger is sliding to the lock or toward "cancel".
                         if (event.eventTime - event.downTime <= DRAG_WINDOW_MS) {
-                            if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
+                            if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) {
                                 startDrag(event)
                             }
                             return true
@@ -518,7 +528,7 @@ class RecordingButton(
 
             wasGesture == Gesture.TAP_HANDS_FREE -> {
                 onSwipe?.invoke(0f, 0f)
-                val moved = abs(event.rawX - downRawX) > touchSlop || abs(event.rawY - downRawY) > touchSlop
+                val moved = abs(event.rawX - downRawX) > dragSlop || abs(event.rawY - downRawY) > dragSlop
                 if (!cancelled && !moved && state == State.RECORDING) {
                     handsFree = false
                     setState(State.PROCESSING)

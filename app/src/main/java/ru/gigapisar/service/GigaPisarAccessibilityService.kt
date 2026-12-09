@@ -474,13 +474,15 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** Holding volume down records; volume up does too when set to, in a text field. */
     private fun recordsWith(key: Int): Boolean =
-        key == KeyEvent.KEYCODE_VOLUME_DOWN ||
+        key == KeyEvent.KEYCODE_VOLUME_DOWN && brainSettings.lowerOn ||
             brainSettings.upper == UpperKey.RECORD &&
             insertionMode == InsertionMode.TEXT_FIELD
 
     private fun tapAction(key: Int): Tap =
         when {
             key == KeyEvent.KEYCODE_VOLUME_UP && brainSettings.upper == UpperKey.VOLUME -> Tap.VOLUME
+            // Switched off on its page: volume down is a plain volume key, sending included.
+            key == KeyEvent.KEYCODE_VOLUME_DOWN && !brainSettings.lowerOn -> Tap.VOLUME
             key == KeyEvent.KEYCODE_VOLUME_UP && upperSwaps() ->
                 if (brainKeyArmed()) Tap.BRAIN else Tap.VOLUME
             sendKeyArmed() -> Tap.SEND
@@ -846,6 +848,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         if (fromButton && fabGestures && overlay.canShowStrip) {
             // The strip next to the button shows the time and the way to cancel.
             overlay.setRecording()
+        } else if (fromFab) {
+            // The rings around the button show the voice: no wave by the field on top of them.
+            overlay.setRecording(withHints = false)
         } else {
             overlay.setRecording(withHints = false)
             pill.showListening(focusedFieldBounds()) { audioRecorder.level }
@@ -881,7 +886,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         lastTake = null
 
         overlay.setProcessing()
-        pill.showProcessing()
+        // The floating button shows the work itself; the pill is for the volume keys.
+        if (takeFromFab) pill.hide() else pill.showProcessing()
         buzz()
 
         recordingJob?.cancel()
@@ -980,6 +986,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                         if (brainFailure != null && text.isNotBlank()) {
                             // The text is in as recognized; say why the Brain did not edit it.
                             notifyUser(ui().getString(R.string.brain_failed, brainFailure), 6000)
+                        } else if (inserted && original != null && columnFollows(insertion)) {
+                            // The column comes next: "Undo" is in it, no separate pill.
+                            lastTake?.takeIf { it.insertion === insertion }?.steps?.addLast(
+                                ChoiceStep(CHOICE_AUTO, text, null, R.string.brain_swapped_original, false, before = original),
+                            )
                         } else if (inserted && original != null) {
                             offerUndo(text, original, insertion)
                         } else if (insertionMode == InsertionMode.CLIPBOARD && text.isNotBlank()) {
@@ -987,7 +998,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                         }
                         overlay.setIdle()
                         // After the button is back at rest: the column goes by where it now is.
-                        if (inserted && insertion != null && takeFromFab && focusedNode?.isPassword != true) showTakeChoices()
+                        if (inserted && columnFollows(insertion)) showTakeChoices()
                     }
                 } catch (error: Throwable) {
                     withContext(
@@ -1035,7 +1046,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         val body = parsed?.first ?: text
         // A short take is fine as dictated: no request, no wait. A command always runs.
         // A translation is wanted however short the take is.
-        if (parsed == null && settings.lower != TakeEdit.TRANSLATE && Brain.tooShortToEdit(body, settings.skipShort)) return BrainOutcome(text)
+        // So is one's own action: it may be a translation too.
+        val own = settings.lower == TakeEdit.CUSTOM
+        if (own && settings.lowerAction.isBlank() && parsed == null) return BrainOutcome(text)
+        if (parsed == null && settings.lower != TakeEdit.TRANSLATE && !own && Brain.tooShortToEdit(body, settings.skipShort)) return BrainOutcome(text)
         return try {
             val answer =
                 Brain.transform(
@@ -1043,7 +1057,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     target.key,
                     target.model,
                     body,
-                    parsed?.second,
+                    parsed?.second ?: settings.lowerAction.takeIf { own },
                     settings.lower == TakeEdit.SHORTEN,
                     settings.prompts,
                     settings.lowerLanguage.takeIf { settings.lower == TakeEdit.TRANSLATE },
@@ -1065,6 +1079,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     )
 
     private fun brainTarget(settings: SettingsRepository.BrainSettings): BrainTarget? {
+        // Switched off on the main list: nothing goes to the Brain.
+        if (!settings.on) return null
         val listed = BrainProviders.byId(settings.providerId) ?: return null
         // A local or own server lives at the address the person typed; clouds have theirs in the table.
         val provider = BrainProviders.endpoint(listed, settings.ollamaUrl, settings.customUrl) ?: return null
@@ -1078,6 +1094,17 @@ class GigaPisarAccessibilityService : AccessibilityService() {
      * ([lower], the words themselves or the Brain's version) and, once volume up has made
      * it, that key's own version ([upper]). Volume up swaps the two in the field.
      */
+    /** One edit by a button of the column: what it replaced and the text it put in. */
+    private class ChoiceStep(
+        val choiceId: String,
+        val after: String,
+        val upper: String?,
+        val upperLabel: Int,
+        val showsUpper: Boolean,
+        /** Set for the edit made right after the dictation: undone, the field gets this back. */
+        val before: String? = null,
+    )
+
     private class Take(
         val insertion: TextInserter.Insertion,
         val original: String,
@@ -1087,6 +1114,12 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         var upper: String? = null
         var upperLabel: Int = R.string.brain_swapped_original
         var showsUpper = false
+
+        /** Buttons after the dictation already used on it: each next one works on the result. */
+        val usedChoices = mutableSetOf<String>()
+
+        /** Each edit by a button of the column, newest last: "Undo" takes them back one by one. */
+        val steps = ArrayDeque<ChoiceStep>()
 
         /** The text in the field now. */
         val shown: String get() = if (showsUpper) upper ?: lower else lower
@@ -1098,6 +1131,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             TakeEdit.TIDY -> R.string.brain_swapped_tidy
             TakeEdit.SHORTEN -> R.string.brain_swapped_short
             TakeEdit.TRANSLATE -> R.string.brain_swapped_translated
+            TakeEdit.CUSTOM -> R.string.brain_swapped_edited
         }
 
     /** Text just went into a field: for a short while volume up may swap it for another version. */
@@ -1220,7 +1254,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         val settings = brainSettings
         val edit = settings.upperEdit
         when {
-            edit != null -> makeUpperVersion(take, edit, settings.upperLanguage)
+            edit != null -> makeUpperVersion(take, edit, settings.upperLanguage, command = settings.upperAction.takeIf { edit == TakeEdit.CUSTOM })
             take.lower != take.original -> {
                 take.upper = take.original
                 take.upperLabel = R.string.brain_swapped_original
@@ -1228,7 +1262,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             }
             // The key is set to the edit volume down makes, and this take went without it (a
             // short take is left alone): the key asks for it. Set to "as said", it never does.
-            settings.upper.edit != null -> makeUpperVersion(take, settings.lower, settings.lowerLanguage)
+            settings.upper.edit != null ->
+                makeUpperVersion(take, settings.lower, settings.lowerLanguage, command = settings.lowerAction.takeIf { settings.lower == TakeEdit.CUSTOM })
             // Nothing to swap; [upperHasWork] keeps the key from getting here.
             else -> Unit
         }
@@ -1263,9 +1298,16 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         take: Take,
         edit: TakeEdit,
         language: String,
+        // The buttons after a dictation work on what is in the field now, one after another;
+        // volume up keeps making its version of the words as said.
+        body: String = take.original,
+        command: String? = null,
+        choiceId: String? = null,
     ) {
         val settings = brainSettings
         val target = brainTarget(settings) ?: return
+        // One's own action with nothing written for it has nothing to ask.
+        if (edit == TakeEdit.CUSTOM && command.isNullOrBlank()) return
         val until = brainArmedUntil
         // One edit at a time, and no sending of a text that is about to change.
         brainArmedUntil = 0L
@@ -1284,8 +1326,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                                 target.provider,
                                 target.key,
                                 target.model,
-                                take.original,
-                                null,
+                                body,
+                                command,
                                 edit == TakeEdit.SHORTEN,
                                 settings.prompts,
                                 language.takeIf { edit == TakeEdit.TRANSLATE },
@@ -1323,13 +1365,23 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                             notifyUser(ui().getString(R.string.brain_key_field_changed), 4000)
 
                         else -> {
+                            if (choiceId != null) {
+                                take.steps.addLast(ChoiceStep(choiceId, answer, take.upper, take.upperLabel, take.showsUpper))
+                                // Used up: the rest of the column works on this result.
+                                take.usedChoices += choiceId
+                            }
                             take.upper = answer
-                            take.upperLabel = label(edit)
+                            take.upperLabel = if (command != null) R.string.brain_swapped_edited else label(edit)
                             take.showsUpper = true
                             // Another press of volume up puts back what the dictation put in.
                             brainArmedUntil = SystemClock.uptimeMillis() + SEND_KEY_WINDOW_MS
                             armSendKey()
-                            offerUndo(answer, before, take.insertion)
+                            if (choiceId != null && overlay.choicesShown) {
+                                // "Undo" is in the column now, as one of its buttons.
+                                overlay.updateChoices(takeChoiceList(take))
+                            } else {
+                                offerUndo(answer, before, take.insertion)
+                            }
                         }
                     }
                 }
@@ -1606,10 +1658,26 @@ class GigaPisarAccessibilityService : AccessibilityService() {
      * with the Brain set up, the edits it can make of the words as said. Each one is in the
      * settings; an edit the dictation already went in with is left out.
      */
+    /** A take by the floating button gets the column of buttons after it, if it is on. */
+    private fun columnFollows(insertion: TextInserter.Insertion?): Boolean =
+        insertion != null && takeFromFab && focusedNode?.isPassword != true &&
+            takeChoices.enabled && insertionMode == InsertionMode.TEXT_FIELD
+
     private fun showTakeChoices() {
+        if (!takeChoices.enabled || insertionMode != InsertionMode.TEXT_FIELD) return
+        val list = takeChoiceList(lastTake)
+        if (list.isEmpty()) return
+        // A touch that misses the column leaves it be: it goes with a pick, a new take or the timer.
+        overlay.showChoices(list, ::takeChoicePicked, onOutside = {}, onMoved = ::scheduleChoicesHide)
+        scheduleChoicesHide()
+    }
+
+    /**
+     * The column top to bottom: it grows upward from the button, so "Send" is right by it at the
+     * bottom and "Undo", once there is something to undo, just above.
+     */
+    private fun takeChoiceList(take: Take?): List<TakeChoicesView.Choice> {
         val choices = takeChoices
-        if (!choices.enabled || insertionMode != InsertionMode.TEXT_FIELD) return
-        val take = lastTake
         val brain = take != null && brainTarget(brainSettings) != null
         val went = if (take != null && take.lower != take.original) brainSettings.lower else TakeEdit.NONE
         val list = mutableListOf<TakeChoicesView.Choice>()
@@ -1623,11 +1691,45 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         if (brain && choices.translate && went != TakeEdit.TRANSLATE) {
             list += TakeChoicesView.Choice(CHOICE_TRANSLATE, ui().getString(R.string.brain_style_translate), R.drawable.ic_choice_translate, false)
         }
-        if (list.isEmpty()) return
-        // The column grows upward from the button: "Send" right by it, at the bottom.
-        // A touch that misses the column leaves it be: it goes with a pick, a new take or the timer.
-        overlay.showChoices(list.reversed(), ::takeChoicePicked) {}
-        scheduleChoicesHide()
+        if (brain) {
+            choices.custom.forEachIndexed { index, custom ->
+                if (custom.enabled) list += TakeChoicesView.Choice(CHOICE_CUSTOM + index, custom.name, R.drawable.ic_choice_custom, false)
+            }
+        }
+        take?.usedChoices?.let { used -> list.removeAll { it.id in used } }
+        if (take != null && take.steps.isNotEmpty()) {
+            list.add(if (choices.send) 1 else 0, TakeChoicesView.Choice(CHOICE_UNDO, ui().getString(R.string.take_choice_undo), R.drawable.ic_choice_undo, false))
+        }
+        return list.reversed()
+    }
+
+    /** "Undo" in the column: the last edit by a button goes, the one before is back. */
+    private fun undoChoiceStep() {
+        val take = lastTake ?: return hideTakeChoices()
+        val step = take.steps.removeLastOrNull() ?: return
+        take.usedChoices -= step.choiceId
+        val now = take.shown
+        val back = step.before ?: if (step.showsUpper) step.upper ?: take.lower else take.lower
+        val ok = now == step.after && takePackage == activePackage() && inserter.replaceInserted(take.insertion, now, back)
+        if (ok && step.before != null) {
+            // The edit of the dictation itself taken back: the field shows it as it was said.
+            take.upper = step.before
+            take.upperLabel = R.string.brain_swapped_original
+            take.showsUpper = true
+            armSendKey()
+        } else if (ok) {
+            take.upper = step.upper
+            take.upperLabel = step.upperLabel
+            take.showsUpper = step.showsUpper
+            armSendKey()
+        } else {
+            // The field changed meanwhile: nothing is touched, the text is kept in the clipboard.
+            take.steps.clear()
+            take.usedChoices.clear()
+            inserter.putToClipboard(back)
+            notifyUser(ui().getString(R.string.brain_undo_changed), 4000)
+        }
+        overlay.updateChoices(takeChoiceList(take))
     }
 
     private fun scheduleChoicesHide() {
@@ -1643,6 +1745,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private fun takeChoicePicked(choice: TakeChoicesView.Choice) {
         if (brainJob?.isActive == true) return
         scheduleChoicesHide()
+        if (choice.id == CHOICE_UNDO) {
+            undoChoiceStep()
+            return
+        }
         val edit =
             when (choice.id) {
                 CHOICE_TIDY -> TakeEdit.TIDY
@@ -1650,7 +1756,13 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 CHOICE_TRANSLATE -> TakeEdit.TRANSLATE
                 else -> null
             }
-        if (edit == null) {
+        val custom =
+            choice.id
+                .removePrefix(CHOICE_CUSTOM)
+                .takeIf { choice.id.startsWith(CHOICE_CUSTOM) }
+                ?.toIntOrNull()
+                ?.let { takeChoices.custom.getOrNull(it) }
+        if (edit == null && custom == null) {
             hideTakeChoices()
             // Only into the chat the take went to: another app or chat in front gets nothing sent.
             if (takePackage == null || takePackage != activePackage() || onLockScreen() || findFocusedEditable() == null) return
@@ -1671,7 +1783,14 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             notifyUser(ui().getString(R.string.brain_key_field_changed), 4000)
             return
         }
-        makeUpperVersion(take, edit, brainSettings.lowerLanguage)
+        makeUpperVersion(
+            take,
+            edit ?: TakeEdit.TIDY,
+            takeChoices.language ?: brainSettings.lowerLanguage,
+            body = take.shown,
+            command = custom?.instruction,
+            choiceId = choice.id,
+        )
     }
 
     /** Text just went into a field: for a short while a short press of a volume key means "send". */
@@ -1814,6 +1933,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         private const val TAKE_CHOICES_MS = 10_000L
         private const val CHOICE_SEND = "send"
         private const val CHOICE_TIDY = "tidy"
+        private const val CHOICE_CUSTOM = "custom:"
+        private const val CHOICE_UNDO = "undo"
+
+        /** Not a button: the edit the Brain made of the dictation itself, for "Undo" to take back. */
+        private const val CHOICE_AUTO = "auto"
         private const val CHOICE_SHORTEN = "shorten"
         private const val CHOICE_TRANSLATE = "translate"
 

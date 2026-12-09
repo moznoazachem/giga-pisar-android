@@ -54,7 +54,7 @@ class TakeChoicesView(
         removeAllViews()
         choices.forEachIndexed { index, choice ->
             addView(
-                chip(choice) { onPick(choice) },
+                chip(choice) { onPick(choice) }.apply { tag = choice.id },
                 LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { if (index > 0) topMargin = dp(10) },
             )
         }
@@ -69,10 +69,60 @@ class TakeChoicesView(
         }
     }
 
+    /** A finger slid on a button: the column follows it (deltas in screen pixels). */
+    var onDragStart: (() -> Unit)? = null
+    var onDrag: ((dx: Float, dy: Float) -> Unit)? = null
+    var onDragEnd: (() -> Unit)? = null
+
+    /** About 2 mm, as for the floating button: less is a press, more moves the column. */
+    private val dragSlop =
+        maxOf(android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat(), RecordingButton.DRAG_SLOP_DP * density)
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dragging = false
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
+                downY = event.rawY
+                dragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging && (kotlin.math.abs(event.rawX - downX) > dragSlop || kotlin.math.abs(event.rawY - downY) > dragSlop)) {
+                    // The button under the finger gets a cancel, so it is not pressed.
+                    dragging = true
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    onDragStart?.invoke()
+                }
+            }
+        }
+        return dragging
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onOutside()
+            return true
+        }
+        if (dragging) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - lastX
+                    val dy = event.rawY - lastY
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    if (dx != 0f || dy != 0f) onDrag?.invoke(dx, dy)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    onDragEnd?.invoke()
+                }
+            }
             return true
         }
         return super.onTouchEvent(event)

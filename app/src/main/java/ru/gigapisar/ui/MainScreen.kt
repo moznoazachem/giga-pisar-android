@@ -159,6 +159,7 @@ fun MainScreen(activity: ComponentActivity) {
                 BrainScreen(
                     brain = brain,
                     onBack = { page = Page.MAIN },
+                    onOpenContext = { page = Page.CONTEXT },
                     onOpenKeys = {
                         settingsPage = SettingsPage.KEYS
                         page = Page.MAIN
@@ -166,8 +167,20 @@ fun MainScreen(activity: ComponentActivity) {
                 )
                 return@Surface
             }
+            KeyActionEditing.lower?.let { lower ->
+                KeyActionEditor(lower = lower, onClose = { KeyActionEditing.lower = null })
+                return@Surface
+            }
+            PromptEditing.kind?.let { kind ->
+                BrainPromptEditor(kind = kind, custom = brain.prompts.of(kind), onClose = { PromptEditing.kind = null })
+                return@Surface
+            }
+            CustomChoiceEditing.index?.let { index ->
+                CustomChoiceEditor(index = index, onClose = { CustomChoiceEditing.index = null })
+                return@Surface
+            }
             if (page == Page.CONTEXT) {
-                BrainAboutEditor(about = brain.prompts.about, onClose = { page = Page.MAIN })
+                BrainAboutEditor(about = brain.prompts.about, onClose = { page = Page.BRAIN })
                 return@Surface
             }
             if (page == Page.HIDDEN_APPS) {
@@ -234,7 +247,6 @@ fun MainScreen(activity: ComponentActivity) {
                     onRequestMicrophone = requestMicrophone,
                     onOpenAccessibilitySettings = openAccessibilitySettings,
                     brainSection = { BrainRow(brain = brain, onOpen = { page = Page.BRAIN }) },
-                    contextSection = { ContextRow(brain = brain, onOpen = { page = Page.CONTEXT }) },
                     onLanguageChanged = { activity.recreate() },
                     page = shown,
                     onOpen = {

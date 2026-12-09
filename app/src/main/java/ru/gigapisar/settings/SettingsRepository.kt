@@ -18,7 +18,8 @@ private val Context.settingsDataStore by preferencesDataStore(
 )
 
 /** What a dictation goes into the field as: the words as said, or the Brain's version of them. */
-enum class TakeEdit { NONE, TIDY, SHORTEN, TRANSLATE }
+/** CUSTOM: the person's own action, written for each volume key on its page. */
+enum class TakeEdit { NONE, TIDY, SHORTEN, TRANSLATE, CUSTOM }
 
 /** What volume up does in a text field. */
 enum class UpperKey {
@@ -29,6 +30,9 @@ enum class UpperKey {
     TIDY,
     SHORTEN,
     TRANSLATE,
+
+    /** The person's own action, written on the page of the key. */
+    CUSTOM,
 
     /** A short press puts back the words as said, when the dictation went in edited. */
     ORIGINAL,
@@ -44,6 +48,7 @@ enum class UpperKey {
                 TIDY -> TakeEdit.TIDY
                 SHORTEN -> TakeEdit.SHORTEN
                 TRANSLATE -> TakeEdit.TRANSLATE
+                CUSTOM -> TakeEdit.CUSTOM
                 else -> null
             }
 }
@@ -71,6 +76,8 @@ object SettingsRepository {
     private val takeChoiceTidyKey = booleanPreferencesKey("take_choice_tidy")
     private val takeChoiceShortenKey = booleanPreferencesKey("take_choice_shorten")
     private val takeChoiceTranslateKey = booleanPreferencesKey("take_choice_translate")
+    private val takeCustomChoicesKey = stringPreferencesKey("take_custom_choices")
+    private val takeChoiceLanguageKey = stringPreferencesKey("take_choice_language")
 
     private val keyModeKey =
         stringPreferencesKey("key_mode")
@@ -116,6 +123,9 @@ object SettingsRepository {
 
     /** Before 0.2.16 one switch turned the whole Brain on; now each thing it does has its own. */
     private val brainEnabledKey = booleanPreferencesKey("brain_enabled")
+
+    /** The Brain's main switch on the main list: off, it does nothing, all its settings kept. */
+    private val brainOnKey = booleanPreferencesKey("brain_on")
     private val brainCommandsKey = booleanPreferencesKey("brain_commands")
     private val brainEveryTakeKey = booleanPreferencesKey("brain_every_take")
     private val brainShortenKey = booleanPreferencesKey("brain_shorten")
@@ -125,6 +135,10 @@ object SettingsRepository {
     // settings ("every take", the key mode), so an update changes nothing by itself.
     private val lowerEditKey = stringPreferencesKey("lower_edit")
     private val upperKeyKey = stringPreferencesKey("upper_key")
+    private val lowerActionKey = stringPreferencesKey("lower_custom_action")
+    private val lowerKeyOnKey = booleanPreferencesKey("lower_key_on")
+    private val upperKeyOnKey = booleanPreferencesKey("upper_key_on")
+    private val upperActionKey = stringPreferencesKey("upper_custom_action")
     private val upperLanguageKey = stringPreferencesKey("upper_translate_language")
     private val brainSkipShortKey = booleanPreferencesKey("brain_skip_short")
     private val brainTranslateShortKey = booleanPreferencesKey("brain_translate_short")
@@ -263,7 +277,44 @@ object SettingsRepository {
         val tidy: Boolean = true,
         val shorten: Boolean = true,
         val translate: Boolean = true,
+        /** The person's own buttons: a name and what the Brain does with the text. */
+        val custom: List<CustomChoice> = emptyList(),
+        /** What "Translate" in the column translates into; null: the language of volume down. */
+        val language: String? = null,
     )
+
+    data class CustomChoice(
+        val name: String,
+        val instruction: String,
+        /** Shown in the column; off keeps it in the settings for later. */
+        val enabled: Boolean = true,
+    )
+
+    /** At most this many buttons of one's own: the column has to fit by the floating button. */
+    const val CUSTOM_CHOICES_MAX = 3
+    const val CUSTOM_CHOICE_NAME_MAX = 24
+    const val CUSTOM_CHOICE_INSTRUCTION_MAX = 1000
+
+    private fun customChoicesFrom(json: String?): List<CustomChoice> =
+        try {
+            val array = org.json.JSONArray(json ?: return emptyList())
+            (0 until array.length())
+                .mapNotNull { i ->
+                    val item = array.optJSONObject(i) ?: return@mapNotNull null
+                    val name = item.optString("name").trim()
+                    val instruction = item.optString("instruction").trim()
+                    if (name.isEmpty() || instruction.isEmpty()) null else CustomChoice(name, instruction, item.optBoolean("enabled", true))
+                }.take(CUSTOM_CHOICES_MAX)
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+    private fun customChoicesTo(list: List<CustomChoice>): String =
+        org.json.JSONArray().apply {
+            list.take(CUSTOM_CHOICES_MAX).forEach {
+                put(org.json.JSONObject().put("name", it.name).put("instruction", it.instruction).put("enabled", it.enabled))
+            }
+        }.toString()
 
     fun takeChoices(context: Context): Flow<TakeChoices> =
         context.settingsDataStore.data.map { preferences ->
@@ -273,6 +324,8 @@ object SettingsRepository {
                 tidy = preferences[takeChoiceTidyKey] ?: true,
                 shorten = preferences[takeChoiceShortenKey] ?: true,
                 translate = preferences[takeChoiceTranslateKey] ?: true,
+                custom = customChoicesFrom(preferences[takeCustomChoicesKey]),
+                language = preferences[takeChoiceLanguageKey]?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 
@@ -286,6 +339,8 @@ object SettingsRepository {
             it[takeChoiceTidyKey] = choices.tidy
             it[takeChoiceShortenKey] = choices.shorten
             it[takeChoiceTranslateKey] = choices.translate
+            it[takeCustomChoicesKey] = customChoicesTo(choices.custom)
+            choices.language?.let { language -> it[takeChoiceLanguageKey] = language }
         }
     }
 
@@ -444,6 +499,16 @@ object SettingsRepository {
         val customUrl: String = "",
         /** The last model chosen for each service, so switching services keeps each one's pick. */
         val modelsByProvider: Map<String, String> = emptyMap(),
+        /** The main switch: off, nothing goes to the Brain, whatever else is set. */
+        val on: Boolean = true,
+        /** "Your own action" of each key: what the Brain does with the text. */
+        val lowerAction: String = "",
+        val upperAction: String = "",
+        /** Each volume key has its own switch: off, it is a plain volume key. */
+        val lowerOn: Boolean = true,
+        val upperOn: Boolean = true,
+        /** What volume up is set to do, kept while its switch is off ([upper] is VOLUME then). */
+        val upperPicked: UpperKey = UpperKey.RECORD,
     ) {
         /** Something is switched on for the Brain to do. */
         val inUse: Boolean get() = commands || lower != TakeEdit.NONE || upper.edit != null
@@ -457,7 +522,8 @@ object SettingsRepository {
                 val edit = upper.edit ?: return null
                 val same =
                     edit == lower &&
-                        (edit != TakeEdit.TRANSLATE || lowerLanguage.trim().equals(upperLanguage.trim(), ignoreCase = true))
+                        (edit != TakeEdit.TRANSLATE || lowerLanguage.trim().equals(upperLanguage.trim(), ignoreCase = true)) &&
+                        (edit != TakeEdit.CUSTOM || lowerAction.trim() == upperAction.trim())
                 return if (same) null else edit
             }
     }
@@ -497,9 +563,15 @@ object SettingsRepository {
                 commands = preferences[brainCommandsKey] ?: (preferences[brainEnabledKey] ?: false),
                 lower = lowerEdit(preferences),
                 lowerLanguage = language(preferences[brainTranslateLanguageKey]),
-                upper = upperKey(preferences),
+                upper = if (upperOn(preferences)) upperKey(preferences) else UpperKey.VOLUME,
+                upperPicked = upperKey(preferences).takeIf { it != UpperKey.VOLUME } ?: UpperKey.RECORD,
+                lowerOn = preferences[lowerKeyOnKey] ?: true,
+                upperOn = upperOn(preferences),
                 upperLanguage = language(preferences[upperLanguageKey] ?: preferences[brainTranslateLanguageKey]),
                 skipShort = preferences[brainSkipShortKey] ?: true,
+                on = preferences[brainOnKey] ?: true,
+                lowerAction = preferences[lowerActionKey].orEmpty(),
+                upperAction = preferences[upperActionKey].orEmpty(),
                 translateShort = preferences[brainTranslateShortKey] == true,
                 prompts =
                     Brain.Custom(
@@ -534,6 +606,51 @@ object SettingsRepository {
     }
 
     /** A service was just connected (voice commands come on the first time) or the last one forgotten. */
+    /** Saves the own action of a key and makes the key do it. */
+    suspend fun setKeyAction(
+        context: Context,
+        lower: Boolean,
+        action: String,
+    ) {
+        context.settingsDataStore.edit {
+            if (lower) {
+                it[lowerActionKey] = action
+                it[lowerEditKey] = TakeEdit.CUSTOM.name
+            } else {
+                if (it[upperKeyOnKey] == null) it[upperKeyOnKey] = upperOn(it)
+                it[upperActionKey] = action
+                it[upperKeyKey] = UpperKey.CUSTOM.name
+            }
+        }
+    }
+
+    /** "Plain volume" was a choice of volume up before it got its own switch: that means off. */
+    private fun upperOn(preferences: Preferences): Boolean =
+        preferences[upperKeyOnKey] ?: (preferences[upperKeyKey] != UpperKey.VOLUME.name)
+
+    suspend fun setKeyOn(
+        context: Context,
+        lower: Boolean,
+        on: Boolean,
+    ) {
+        context.settingsDataStore.edit {
+            if (lower) {
+                it[lowerKeyOnKey] = on
+            } else {
+                it[upperKeyOnKey] = on
+                // The old "plain volume" choice goes: switched on, the key records as it used to.
+                if (on && it[upperKeyKey] == UpperKey.VOLUME.name) it[upperKeyKey] = UpperKey.RECORD.name
+            }
+        }
+    }
+
+    suspend fun setBrainOn(
+        context: Context,
+        on: Boolean,
+    ) {
+        context.settingsDataStore.edit { it[brainOnKey] = on }
+    }
+
     suspend fun setBrainEnabled(
         context: Context,
         enabled: Boolean,
@@ -576,6 +693,8 @@ object SettingsRepository {
         key: UpperKey,
     ) {
         context.settingsDataStore.edit {
+            // Picking what the key does leaves its switch as it was.
+            if (it[upperKeyOnKey] == null) it[upperKeyOnKey] = upperOn(it)
             it[lowerEditKey] = lowerEdit(it).name
             it[upperKeyKey] = key.name
         }

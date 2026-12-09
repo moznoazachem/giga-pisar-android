@@ -5,6 +5,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,6 +33,7 @@ internal fun lowerKeySummary(
                 TakeEdit.TIDY -> R.string.lower_sum_tidy
                 TakeEdit.SHORTEN -> R.string.lower_sum_short
                 TakeEdit.TRANSLATE -> R.string.lower_sum_translate
+                TakeEdit.CUSTOM -> R.string.lower_sum_custom
             },
         )
     return if (sends) text + stringResource(R.string.lower_sum_sends) else text
@@ -52,6 +54,7 @@ internal fun upperKeySummary(
                     brain.upper == UpperKey.TIDY -> R.string.upper_sum_tidy
                     brain.upper == UpperKey.SHORTEN -> R.string.upper_sum_short
                     brain.upper == UpperKey.TRANSLATE -> R.string.upper_sum_translate
+                    brain.upper == UpperKey.CUSTOM -> R.string.upper_sum_custom
                     else -> R.string.upper_sum_original
                 }
         },
@@ -165,6 +168,11 @@ internal fun LowerKeyPage(
             }
         }
     }
+    rows += {
+        KeyActionRow(action = brain.lowerAction, selected = lower == TakeEdit.CUSTOM, enabled = ready, lowerKey = true) {
+            scope.launch { SettingsRepository.setLowerEdit(context, TakeEdit.CUSTOM) }
+        }
+    }
     // A translation is wanted for a short take too, so the switch has nothing to say then.
     if (lower == TakeEdit.TIDY || lower == TakeEdit.SHORTEN) {
         rows += {
@@ -207,7 +215,7 @@ internal fun UpperKeyPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ready = brainReady(context, brain)
-    val upper = brain.upper
+    val upper = brain.upperPicked
 
     fun pick(key: UpperKey) {
         scope.launch { SettingsRepository.setUpperKey(context, key) }
@@ -253,11 +261,75 @@ internal fun UpperKeyPage(
         }
     }
     rows += {
+        KeyActionRow(action = brain.upperAction, selected = upper == UpperKey.CUSTOM, enabled = ready, lowerKey = false) {
+            pick(UpperKey.CUSTOM)
+        }
+    }
+    rows += {
         ChoiceRow(R.string.upper_original, R.string.upper_original_hint, upper == UpperKey.ORIGINAL, enabled = ready) {
             pick(UpperKey.ORIGINAL)
         }
     }
-    rows += { ChoiceRow(R.string.upper_volume, R.string.upper_volume_hint, upper == UpperKey.VOLUME) { pick(UpperKey.VOLUME) } }
     SettingsGroup(rows = rows, note = stringResource(R.string.upper_note))
     if (!ready) ConnectBrainRow(onOpenBrain)
+}
+
+/**
+ * "Your own action" in the list of a volume key: the name opens the page to write it, the circle
+ * picks it. With nothing written yet, picking it opens the page first.
+ */
+@Composable
+private fun KeyActionRow(
+    action: String,
+    selected: Boolean,
+    enabled: Boolean,
+    lowerKey: Boolean,
+    onSelect: () -> Unit,
+) {
+    ChoiceAndOpenRow(
+        title = stringResource(R.string.key_action),
+        subtitle =
+            action.trim().takeIf { it.isNotEmpty() }?.let { if (it.length > 80) it.take(80).trimEnd() + "…" else it }
+                ?: stringResource(R.string.key_action_empty),
+        own = false,
+        selected = selected,
+        onSelect = { if (action.isBlank()) KeyActionEditing.lower = lowerKey else onSelect() },
+        onOpen = { KeyActionEditing.lower = lowerKey },
+        enabled = enabled,
+    )
+}
+
+/**
+ * A volume key on the "volume keys" page: the switch turns the key off (then it is a plain
+ * volume key), the name opens what it does.
+ */
+@Composable
+internal fun VolumeKeyRow(
+    lower: Boolean,
+    summary: String,
+    onOpen: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val brain = SettingsRepository.brain(context).collectAsState(initial = null).value ?: return
+    val both = SettingsRepository.volumeKeyEnabled(context).collectAsState(initial = true).value
+    // With recording by key off on the main list, both keys read as off here.
+    val on = both && if (lower) brain.lowerOn else brain.upperOn
+    SwitchAndOpenRow(
+        title = if (lower) R.string.key_down_title else R.string.key_up_title,
+        subtitle = if (on) summary else stringResource(R.string.key_off_summary),
+        checked = on,
+        onChange = { value ->
+            scope.launch {
+                SettingsRepository.setKeyOn(context, lower, value)
+                // A key switched on here turns recording by key on too, the other key staying off
+                // as it was shown.
+                if (value && !both) {
+                    SettingsRepository.setKeyOn(context, !lower, false)
+                    SettingsRepository.setVolumeKeyEnabled(context, true)
+                }
+            }
+        },
+        onOpen = onOpen,
+    )
 }
