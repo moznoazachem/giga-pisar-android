@@ -1,11 +1,11 @@
 {
-  "version": "0.2.18",
-  "versionCode": 82,
-  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.18/GigaPisar.apk",
-  "sha256": "30767cca353f8dac61c05ca5fdab1c56eb79929ad3bd7576b4d283cd2b95cad1",
-  "size": 58338108,
+  "version": "0.2.19",
+  "versionCode": 84,
+  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.19/GigaPisar.apk",
+  "sha256": "6ef7c9adfed02689dbe5080df0e2b99d8e88e0eab2d8b45dffe08a8bf5b93c19",
+  "size": 58335644,
   "notes": {
-    "ru": "Новая модель распознавания GigaAM v4: понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины. Скорость та же. Скачать её можно с главного экрана, до тех пор работает прежняя. Новая стеклянная плавающая кнопка. После диктовки рядом с ней появляются кнопки «Отправить», «Причесать», «Сократить», «Перевести», «Отменить» и до трёх своих. Диктовки подряд в одно поле правятся как один текст. «Контекст»: расскажите Мозгу о себе и своих словах. Перевод звучит живее. Режим плавающей кнопки «в край» убран.",
-    "en": "The new GigaAM v4 speech model: it understands English speech on par with large modern models and spells English words right in the middle of Russian speech. Russian is more accurate too, slang and work terms above all. The speed is the same. Download it from the main screen; the previous model works until then. A new glass floating button. After a dictation, buttons appear next to it: Send, Tidy up, Shorten, Translate, Undo and up to three of your own. Dictations in a row into one field are edited as one text. Context: tell the Brain about yourself and your words. Translation sounds more natural. The floating button's edge mode is gone."
+    "ru": "Новая модель распознавания GigaAM v4: понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины. Скорость та же. Скачать её можно с главного экрана, до тех пор работает прежняя. Новая стеклянная плавающая кнопка. После диктовки рядом с ней появляются кнопки «Отправить», «Причесать», «Сократить», «Перевести», «Отменить» и до трёх своих. Диктовки подряд в одно поле правятся как один текст. «Контекст»: расскажите Мозгу о себе и своих словах. Перевод звучит живее. Режим плавающей кнопки «в край» убран. В 0.2.19 исправлены ошибки, найденные после 0.2.18: выключенная нижняя кнопка громкости больше не записывает, «Отменить» есть у каждой диктовки подряд, случайное касание кнопки не рвёт серию диктовок.",
+    "en": "The new GigaAM v4 speech model: it understands English speech on par with large modern models and spells English words right in the middle of Russian speech. Russian is more accurate too, slang and work terms above all. The speed is the same. Download it from the main screen; the previous model works until then. A new glass floating button. After a dictation, buttons appear next to it: Send, Tidy up, Shorten, Translate, Undo and up to three of your own. Dictations in a row into one field are edited as one text. Context: tell the Brain about yourself and your words. Translation sounds more natural. The floating button's edge mode is gone. 0.2.19 fixes what was found after 0.2.18: a switched-off volume down no longer records, Undo is there for every dictation in a row, a stray tap on the button does not break a run of dictations."
   }
 }

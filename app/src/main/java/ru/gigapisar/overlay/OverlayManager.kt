@@ -751,6 +751,8 @@ class OverlayManager(
         choicesPlace = null
         choicesPick = null
         view.animate().cancel()
+        // The spinner of a button the Brain still works on must not outlive the column.
+        view.setBusy(false)
         removeWindow(view)
     }
 

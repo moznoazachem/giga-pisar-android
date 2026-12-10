@@ -137,9 +137,13 @@ internal fun SettingsList(
                         )
                     }
                     row {
+                        // Each key has its own switch now: with both off, recording by key is off.
+                        val keysContext = LocalContext.current
+                        val keys = remember(keysContext) { SettingsRepository.brain(keysContext) }.collectAsState(initial = null).value
+                        val keysOn = volumeKeyEnabled && (keys == null || keys.lowerOn || keys.upperOn)
                         OneRow(
                             title = stringResource(R.string.volume_key),
-                            subtitle = stringResource(if (volumeKeyEnabled) R.string.settings_keys_summary else R.string.settings_row_off),
+                            subtitle = stringResource(if (keysOn) R.string.settings_keys_summary else R.string.settings_row_off),
                             modifier = Modifier.clickable { onOpen(SettingsPage.KEYS) },
                             trailing = { OneChevron() },
                         )
