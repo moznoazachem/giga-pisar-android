@@ -29,7 +29,6 @@
  
     <string name="model_required">Сначала загрузите модель GigaAM</string>
     <string name="microphone_required">Нет разрешения на использование микрофона</string>
-    <string name="recording_too_short">Запись слишком короткая</string>
     <string name="copied_to_clipboard">Текст в буфере обмена</string>
     <string name="transcription_error">Ошибка распознавания: %1$s</string>
     <string name="empty_transcription">Распознавание не вернуло текст</string>
@@ -78,7 +77,6 @@
     <string name="floating_button_always">Круглая кнопка записи поверх приложений</string>
     <string name="floating_button_text_field">Появляется, когда открыто поле ввода</string>
     <string name="volume_key">Запись кнопкой громкости</string>
-    <string name="volume_key_hint">Зажмите громкость вниз в поле ввода и говорите</string>
     <string name="volume_key_note">Вне поля ввода и пока телефон сам играет звук, кнопки меняют громкость как обычно.</string>
     <string name="key_up_title">Верхняя кнопка</string>
     <string name="key_down_title">Нижняя кнопка</string>
@@ -115,8 +113,6 @@
     <string name="upper_translate">Переводит</string>
     <string name="upper_original">Возвращает как сказали</string>
     <string name="upper_original_hint">Когда нижняя ставит поправленный текст, верхняя вернёт то, что вы сказали</string>
-    <string name="upper_volume">Обычная громкость</string>
-    <string name="upper_volume_hint">Писарь её не трогает</string>
     <string name="upper_note">Правка и перевод: коротко нажмите верхнюю в течение 20 секунд после диктовки. Она берёт то, что вы сказали, и ставит в поле свой вариант. Ещё одно нажатие вернёт то, что поставила нижняя. В этих режимах верхняя не диктует, и зажатая по ошибке звук не меняет.</string>
     <string name="brain_edit_in_keys">Правка и перевод диктовки</string>
     <string name="brain_edit_in_keys_hint">Настраиваются для каждой кнопки громкости отдельно</string>
@@ -212,8 +208,6 @@
     <string name="brain_row_none">Выключен. Нужен ключ DeepSeek, OpenAI или другого сервиса</string>
     <string name="brain_row_model">%1$s, %2$s</string>
     <string name="brain_row_paused">Выключен. Ключ и настройки сохранены</string>
-    <string name="brain_row_on">Включён. %1$s, %2$s</string>
-    <string name="brain_row_off">Выключен. Ключ %1$s сохранён</string>
     <string name="brain_services">Сервисы</string>
     <string name="brain_models">Модель</string>
     <string name="brain_add_key">Добавить ключ</string>
@@ -303,7 +297,6 @@
     <string name="take_choice_send">Отправить</string>
     <string name="take_choices">Кнопки после диктовки</string>
     <string name="take_choices_hint">Текст встаёт в поле, рядом с кнопкой появляются «Отправить», «Причесать», «Сократить», «Перевести». Их можно нажимать одну за другой: «Сократить» после «Перевести» сократит перевод. Через 10 секунд без нажатий они исчезают</string>
-    <string name="take_choices_section">Какие кнопки показывать</string>
     <string name="take_choices_brain_note">«Причесать», «Сократить», «Перевести» и свои кнопки работают через Мозг. Без Мозга останется только «Отправить»</string>
     <string name="brain_meant_title">Вы это имели в виду?</string>
     <string name="brain_meant_yes">Да, сохранить</string>

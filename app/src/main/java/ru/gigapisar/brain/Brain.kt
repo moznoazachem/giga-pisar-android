@@ -208,7 +208,22 @@ object Brain {
     private val aboutItselfMarkers = listOf("as an ai", "transcript", "расшифровк", "как ии", "как языковая модель")
 
     /** The speaker's own "it won't work out": the edit may well put it as "I can't". */
-    private val saysCannot = listOf("не могу", "не смог", "не получ", "не выйд", "не выйти", "не удаст", "не удал", "не успе", "нельзя", "can't", "cannot", "won't")
+    private val saysCannot =
+        listOf(
+            "не могу", "не смог", "не получ", "не выйд", "не выйти", "не выход", "не удаст", "не удал", "не успе", "не суме",
+            "не стан", "не буду", "нельзя", "can't", "cannot", "can not", "won't", "will not", "unable",
+        )
+
+    /**
+     * A refusal said in full. Nobody's own words come out like this in a translation or under
+     * a command, so these are looked for there too.
+     */
+    private val refusalPhrases =
+        listOf(
+            "can't help with", "cannot help with", "can't assist with", "cannot assist with", "can't fulfill", "cannot fulfill",
+            "can't comply", "cannot comply", "unable to help with", "unable to assist with", "can't translate th", "cannot translate th",
+            "не могу помочь с", "не могу выполнить", "не могу перевести", "не могу обработать",
+        )
 
     private val saysSorry = listOf("извин", "прости", "прошу прощения", "сорри", "жаль", "sorry")
 
@@ -279,14 +294,19 @@ object Brain {
         answer: String,
         body: String,
         translating: Boolean = false,
+        /** The answer to a command or to one's own action: only a refusal said in full counts. */
+        commanded: Boolean = false,
     ): Boolean {
-        val a = answer.lowercase()
-        val b = body.lowercase()
+        // Models write the apostrophe either way; the lists have the straight one.
+        val a = answer.lowercase().replace('\u2019', '\'')
+        val b = body.lowercase().replace('\u2019', '\'')
 
         fun found(
             markers: List<String>,
             said: List<String>,
         ): Boolean = said.none { it in b } && markers.any { it in a && it !in b }
+        if (found(refusalPhrases, saysCannot)) return true
+        if (commanded) return false
         if (found(aboutItselfMarkers, saysTranscript)) return true
         if (translating) return false
         return found(cannotMarkers, saysCannot) || found(sorryMarkers, saysSorry)
@@ -398,7 +418,7 @@ object Brain {
             )
         }
         if (answer.isBlank()) throw BrainException(say("нейросеть вернула пустой ответ", "the model returned an empty answer"))
-        if (command == null && looksLikeRefusal(answer, body, translating)) {
+        if (looksLikeRefusal(answer, body, translating, commanded = command != null)) {
             throw BrainException(say("нейросеть ответила не по делу", "the model answered off the point"))
         }
         return answer

@@ -474,9 +474,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** Holding volume down records; volume up does too when set to, in a text field. */
     private fun recordsWith(key: Int): Boolean =
-        key == KeyEvent.KEYCODE_VOLUME_DOWN && brainSettings.lowerOn ||
-            brainSettings.upper == UpperKey.RECORD &&
-            insertionMode == InsertionMode.TEXT_FIELD
+        when (key) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> brainSettings.lowerOn
+            KeyEvent.KEYCODE_VOLUME_UP -> brainSettings.upper == UpperKey.RECORD && insertionMode == InsertionMode.TEXT_FIELD
+            else -> false
+        }
 
     private fun tapAction(key: Int): Tap =
         when {
@@ -906,6 +908,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     ) {
                         // A quick tap is not a mistake worth a message: just go back to idle.
                         withContext(Dispatchers.Main) {
+                            keepTakeBefore()
                             pill.hide()
                             overlay.setIdle()
                         }
@@ -918,6 +921,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     // "Писарь, отмена" at the end: nothing goes in (#19 on macOS, the same on the phone).
                     if (Brain.cancelledBody(recognized) != null) {
                         withContext(Dispatchers.Main) {
+                            keepTakeBefore()
                             pill.hide()
                             overlay.setIdle()
                             notifyUser(ui().getString(R.string.take_canceled))
@@ -943,6 +947,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                         var inserted = false
                         var insertion: TextInserter.Insertion? = null
                         if (text.isBlank()) {
+                            keepTakeBefore()
                             notifyUser(
                                 ui().getString(
                                     R.string.empty_transcription,
@@ -964,6 +969,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                                     inserted = insertion != null
 
                                     if (!inserted) {
+                                        keepTakeBefore()
                                         // The text did not go in: it is not left on the clipboard, it is offered on request.
                                         undoShownAt = SystemClock.uptimeMillis()
                                         pillOffersUndo = false
@@ -976,9 +982,16 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                                     } else if (brainFailure == null && original == null) {
                                         pill.hide()
                                     }
-                                    if (inserted) armSendKey()
+                                    if (inserted) {
+                                        takePackage = focusedNode?.packageName?.toString() ?: activePackage()
+                                        armSendKey()
+                                    }
+                                    // The column comes next: "Undo" is in it, no separate pill.
+                                    val undoInColumn = brainFailure == null && original != null && columnFollows(insertion)
                                     // A password is never sent to a cloud service, by key either.
-                                    insertion?.takeIf { !it.node.isPassword && focusedNode?.isPassword != true }?.let { armBrainKey(it, text, original, brained.label) }
+                                    insertion?.takeIf { !it.node.isPassword && focusedNode?.isPassword != true }?.let {
+                                        armBrainKey(it, text, original, brained.label, undoInColumn)
+                                    }
                                 }
                             }
                         }
@@ -987,10 +1000,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                             // The text is in as recognized; say why the Brain did not edit it.
                             notifyUser(ui().getString(R.string.brain_failed, brainFailure), 6000)
                         } else if (inserted && original != null && columnFollows(insertion)) {
-                            // The column comes next: "Undo" is in it, no separate pill.
-                            lastTake?.takeIf { it.insertion === insertion }?.steps?.addLast(
-                                ChoiceStep(CHOICE_AUTO, text, null, R.string.brain_swapped_original, false, before = original),
-                            )
+                            // "Undo" is in the column that comes next: [armBrainKey] put it there.
                         } else if (inserted && original != null) {
                             offerUndo(text, original, insertion)
                         } else if (insertionMode == InsertionMode.CLIPBOARD && text.isNotBlank()) {
@@ -1140,8 +1150,13 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         text: String,
         original: String?,
         label: Int,
+        /** The Brain edited the dictation and the column follows: its "Undo" takes the edit back. */
+        undoInColumn: Boolean = false,
     ) {
         val take = Take(insertion, original ?: text, text, if (original == null) R.string.brain_swapped_original else label)
+        if (undoInColumn && original != null) {
+            take.steps.addLast(ChoiceStep(CHOICE_AUTO, text, null, R.string.brain_swapped_original, false, before = original))
+        }
         val pkg = focusedNode?.packageName?.toString() ?: activePackage()
         val before = takeBefore?.takeIf { pkg != null && pkg == takeBeforePackage }
         takeBefore = null
@@ -1169,19 +1184,22 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         attempt: Int,
     ) {
         if (lastTake !== take || recording) return
+        // An edit asked for meanwhile is about this take alone: it stays apart.
+        if (brainJob?.isActive == true || take.upper != null || take.steps.any { it.choiceId != CHOICE_AUTO }) return
         val joined = joinTakes(before, take)
         when {
-            joined != null -> lastTake = joined
-            attempt < JOIN_RETRIES && fieldLagging(before, take) ->
+            joined != null -> {
+                lastTake = joined
+                // "Undo" came with the take after the column went up.
+                if (joined.steps.isNotEmpty() && overlay.choicesShown) overlay.updateChoices(takeChoiceList(joined))
+            }
+            attempt < JOIN_RETRIES && fieldLagging(take) ->
                 mainHandler.postDelayed({ joinLater(before, take, attempt + 1) }, JOIN_RETRY_MS)
         }
     }
 
     /** The field does not show the new take yet: it is still shorter than the text put in. */
-    private fun fieldLagging(
-        before: Take,
-        take: Take,
-    ): Boolean {
+    private fun fieldLagging(take: Take): Boolean {
         val field = inserter.currentText(take.insertion) ?: return false
         return field.length < take.insertion.start + take.lower.length
     }
@@ -1203,12 +1221,20 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 val at = nextStart - gap - beforeLength
                 at.takeIf { it >= 0 && field.startsWith(before.shown, it) && field.substring(it + beforeLength, nextStart).isBlank() }
             } ?: return null
-        return Take(
-            TextInserter.Insertion(next.insertion.node, start),
-            before.original + " " + next.original,
-            field.substring(start, end),
-            next.lowerLabel,
-        )
+        val joined =
+            Take(
+                TextInserter.Insertion(next.insertion.node, start),
+                before.original + " " + next.original,
+                field.substring(start, end),
+                next.lowerLabel,
+            )
+        // The Brain's edit of the new take can still be taken back: the take before stays as it is.
+        next.steps.firstOrNull { it.choiceId == CHOICE_AUTO && it.before != null }?.let { auto ->
+            joined.steps.addLast(
+                ChoiceStep(CHOICE_AUTO, joined.lower, null, R.string.brain_swapped_original, false, before = field.substring(start, nextStart) + auto.before),
+            )
+        }
+        return joined
     }
 
     /** Volume up works only on a fresh dictation, in the same app, with the Brain set up; otherwise it is plain volume. */
@@ -1233,7 +1259,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private fun upperHasWork(): Boolean {
         val take = lastTake ?: return false
         return take.upper != null ||
-            brainSettings.upperEdit != null ||
+            takeSettings().upperEdit != null ||
             take.lower != take.original ||
             // Set to the edit volume down makes, which this take went without.
             brainSettings.upper.edit != null
@@ -1251,7 +1277,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             showVersion(take, upper = !take.showsUpper)
             return
         }
-        val settings = brainSettings
+        // The floating button has its own text after a dictation: volume up goes by that one.
+        val settings = takeSettings()
         val edit = settings.upperEdit
         when {
             edit != null -> makeUpperVersion(take, edit, settings.upperLanguage, command = settings.upperAction.takeIf { edit == TakeEdit.CUSTOM })
@@ -1351,16 +1378,18 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     // A new dictation began meanwhile: this answer is about a text that is no longer the last one.
                     if (lastTake !== take) return@withContext
                     val before = take.shown
+                    // The person may have gone to another app meanwhile: nothing is armed for that one.
+                    val inFront = takePackage != null && takePackage == activePackage()
                     when {
                         answer == null -> {
                             // The text stays as it was; the keys work on it as before the press.
                             brainArmedUntil = maxOf(until, SystemClock.uptimeMillis() + SEND_KEY_RETRY_MS)
-                            armSendKey()
+                            if (inFront) armSendKey()
                             notifyUser(ui().getString(R.string.brain_key_failed, failure), 6000)
                         }
 
                         answer == before -> {
-                            armSendKey()
+                            if (inFront) armSendKey()
                             notifyUser(ui().getString(R.string.brain_key_unchanged))
                         }
 
@@ -1378,13 +1407,14 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                             take.showsUpper = true
                             // Another press of volume up puts back what the dictation put in.
                             brainArmedUntil = SystemClock.uptimeMillis() + SEND_KEY_WINDOW_MS
-                            armSendKey()
+                            if (inFront) armSendKey()
                             if (choiceId != null && overlay.choicesShown) {
                                 // "Undo" is in the column now, as one of its buttons.
                                 overlay.updateChoices(takeChoiceList(take))
                             } else if (choiceId != null) {
                                 // The column went meanwhile: it comes back with "Undo" in it, no pill.
-                                showTakeChoices()
+                                // Not over another app, and not over a recording that began meanwhile.
+                                if (inFront && !recording) showTakeChoices()
                             } else {
                                 offerUndo(answer, before, take.insertion)
                             }
@@ -1422,7 +1452,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 val restored =
                     if (take.showsUpper) {
                         showVersion(take, upper = false, quiet = true)
-                    } else if (take.upper == null && brainSettings.upperEdit == null) {
+                    } else if (take.upper == null && takeSettings().upperEdit == null) {
                         // Volume up would have put these words back too: it now swaps them with the edit.
                         take.upper = take.original
                         take.upperLabel = R.string.brain_swapped_original
@@ -1723,6 +1753,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         take.usedChoices -= step.choiceId
         val now = take.shown
         val back = step.before ?: if (step.showsUpper) step.upper ?: take.lower else take.lower
+        if (now == back) {
+            // Volume up already put this text back: the step is simply gone.
+            overlay.updateChoices(takeChoiceList(take))
+            return
+        }
         val ok = now == step.after && takePackage == activePackage() && inserter.replaceInserted(take.insertion, now, back)
         if (ok && step.before != null) {
             // The edit of the dictation itself taken back: the field shows it as it was said.
@@ -1739,7 +1774,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             // The field changed meanwhile: nothing is touched, the text is kept in the clipboard.
             take.steps.clear()
             take.usedChoices.clear()
-            inserter.putToClipboard(back)
+            inserter.putToClipboard(back, transient = true)
             notifyUser(ui().getString(R.string.brain_undo_changed), 4000)
         }
         overlay.updateChoices(takeChoiceList(take))
@@ -1806,10 +1841,18 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         )
     }
 
+    /**
+     * The recording put nothing into the field (a stray tap, "отмена", silence): the take
+     * before it is still the last one, and the next dictation joins it as if nothing happened.
+     */
+    private fun keepTakeBefore() {
+        if (lastTake == null) lastTake = takeBefore
+        takeBefore = null
+    }
+
     /** Text just went into a field: for a short while a short press of a volume key means "send". */
     private fun armSendKey() {
         if (!sendKeyEnabled) return
-        takePackage = focusedNode?.packageName?.toString() ?: activePackage()
         sendArmedUntil = SystemClock.uptimeMillis() + SEND_KEY_WINDOW_MS
     }
 

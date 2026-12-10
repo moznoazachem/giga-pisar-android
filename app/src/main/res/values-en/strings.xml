@@ -29,7 +29,6 @@
 
     <string name="model_required">Download the GigaAM model first</string>
     <string name="microphone_required">No permission to use the microphone</string>
-    <string name="recording_too_short">The recording is too short</string>
     <string name="copied_to_clipboard">Text is in the clipboard</string>
     <string name="transcription_error">Recognition failed: %1$s</string>
     <string name="empty_transcription">Recognition returned no text</string>
@@ -78,7 +77,6 @@
     <string name="floating_button_always">A round record button over other apps</string>
     <string name="floating_button_text_field">Shows up when a text field is open</string>
     <string name="volume_key">Record with the volume key</string>
-    <string name="volume_key_hint">Hold volume down in a text field and speak</string>
     <string name="volume_key_note">Outside a text field and while the phone itself is playing sound, the keys change the volume as usual.</string>
     <string name="key_up_title">Volume up</string>
     <string name="key_down_title">Volume down</string>
@@ -115,8 +113,6 @@
     <string name="upper_translate">Translates</string>
     <string name="upper_original">Puts back as dictated</string>
     <string name="upper_original_hint">When volume down puts in an edited text, volume up brings back what you said</string>
-    <string name="upper_volume">Plain volume</string>
-    <string name="upper_volume_hint">Pisar leaves it alone</string>
     <string name="upper_note">Editing and translating: press volume up briefly within 20 seconds after a dictation. It takes what you said and puts its own version into the field. One more press brings back what volume down put in. In these modes volume up does not record, and holding it by mistake does not change the volume.</string>
     <string name="brain_edit_in_keys">Editing and translating a dictation</string>
     <string name="brain_edit_in_keys_hint">Set up for each volume key on its own</string>
@@ -212,8 +208,6 @@
     <string name="brain_row_none">Off. Needs a DeepSeek, OpenAI or other service key</string>
     <string name="brain_row_model">%1$s, %2$s</string>
     <string name="brain_row_paused">Off. The key and settings are kept</string>
-    <string name="brain_row_on">On. %1$s, %2$s</string>
-    <string name="brain_row_off">Off. %1$s key saved</string>
     <string name="brain_services">Services</string>
     <string name="brain_models">Model</string>
     <string name="brain_add_key">Add a key</string>
@@ -303,7 +297,6 @@
     <string name="take_choice_send">Send</string>
     <string name="take_choices">Buttons after a dictation</string>
     <string name="take_choices_hint">The text goes into the field, and Send, Tidy up, Shorten and Translate appear next to the button. They can be tapped one after another: Shorten after Translate shortens the translation. They go away after 10 seconds without a tap</string>
-    <string name="take_choices_section">Which buttons to show</string>
     <string name="take_choices_brain_note">Tidy up, Shorten, Translate and your own buttons work through the Brain. Without it only Send is left</string>
     <string name="brain_meant_title">Is this what you meant?</string>
     <string name="brain_meant_yes">Yes, save</string>

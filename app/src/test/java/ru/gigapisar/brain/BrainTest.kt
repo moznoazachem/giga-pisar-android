@@ -181,4 +181,19 @@ class BrainTest {
         assertFalse(Brain.looksLikeRefusal("Завтра не могу.", "слушай, у меня завтра, наверное, не получится"))
         assertFalse(Brain.looksLikeRefusal("Не могу приехать.", "я не могу приехать"))
     }
+
+    @Test
+    fun refusalSaidInFullIsCaughtEverywhere() {
+        val refusal = "I\u2019m sorry, but I can\u2019t help with that request."
+        assertTrue(Brain.looksLikeRefusal(refusal, "встретимся завтра в пять", translating = true))
+        assertTrue(Brain.looksLikeRefusal(refusal, "встретимся завтра в пять", commanded = true))
+        assertTrue(Brain.looksLikeRefusal("Извините, я не могу помочь с этим.", "встретимся завтра в пять", commanded = true))
+    }
+
+    @Test
+    fun ownWordsUnderACommandAreNotRefusal() {
+        assertFalse(Brain.looksLikeRefusal("I can\u2019t make it tomorrow.", "у меня завтра не получится", commanded = true))
+        assertFalse(Brain.looksLikeRefusal("I won't be there", "I will not be there"))
+        assertFalse(Brain.looksLikeRefusal("I can't come", "I can\u2019t come, sorry"))
+    }
 }

@@ -88,7 +88,9 @@ internal fun CustomChoiceEditor(
     var reviewed by rememberSaveable { mutableStateOf(false) }
 
     fun save(value: String) {
-        val next = SettingsRepository.CustomChoice(name.trim(), value.trim().take(SettingsRepository.CUSTOM_CHOICE_INSTRUCTION_MAX), initial?.enabled ?: true)
+        // A name cleared while the Brain's wording was on the screen: a button without one would be dropped.
+        val named = name.trim().ifEmpty { initial?.name ?: return }
+        val next = SettingsRepository.CustomChoice(named, value.trim().take(SettingsRepository.CUSTOM_CHOICE_INSTRUCTION_MAX), initial?.enabled ?: true)
         val list = choices.custom.toMutableList()
         if (index in list.indices) list[index] = next else list += next
         scope.launch {

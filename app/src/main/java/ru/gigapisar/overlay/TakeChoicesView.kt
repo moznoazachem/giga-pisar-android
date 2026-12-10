@@ -61,6 +61,12 @@ class TakeChoicesView(
         }
     }
 
+    override fun onDetachedFromWindow() {
+        // Off the screen however it went: an endless animation would run for the life of the service.
+        setBusy(false)
+        super.onDetachedFromWindow()
+    }
+
     /** The icon a working button had before its spinner took its place. */
     private var spinning: Pair<TextView, android.graphics.drawable.Drawable?>? = null
 
