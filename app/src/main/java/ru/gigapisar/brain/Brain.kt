@@ -201,23 +201,18 @@ object Brain {
      * A cleanup that talks about itself instead of returning the text ("I can't help with that",
      * "the text you've given me is…") must not land in the user's field.
      */
-    private val refusalMarkers =
-        listOf(
-            "i can't",
-            "i cannot",
-            "i can not",
-            "i won't",
-            "as an ai",
-            "i'm sorry",
-            "i am sorry",
-            "transcript",
-            "не могу",
-            "я не буду",
-            "извините",
-            "расшифровк",
-            "как ии",
-            "как языковая модель",
-        )
+    private val cannotMarkers = listOf("i can't", "i cannot", "i can not", "i won't", "не могу", "я не буду")
+
+    private val sorryMarkers = listOf("i'm sorry", "i am sorry", "извините")
+
+    private val aboutItselfMarkers = listOf("as an ai", "transcript", "расшифровк", "как ии", "как языковая модель")
+
+    /** The speaker's own "it won't work out": the edit may well put it as "I can't". */
+    private val saysCannot = listOf("не могу", "не смог", "не получ", "не выйд", "не выйти", "не удаст", "не удал", "не успе", "нельзя", "can't", "cannot", "won't")
+
+    private val saysSorry = listOf("извин", "прости", "прошу прощения", "сорри", "жаль", "sorry")
+
+    private val saysTranscript = listOf("расшифров", "транскри", "стенограм", "transcript")
 
     /** The languages offered for "Translate"; any other is typed in by hand. Stored by the English name. */
     val TRANSLATE_LANGUAGES = listOf("English", "Spanish", "French", "German", "Chinese")
@@ -274,13 +269,27 @@ object Brain {
             "Длиннее только если иначе потеряется имя, число, дата, просьба или вопрос."
     }
 
-    private fun looksLikeRefusal(
+    /**
+     * A translation says the speaker's own "I can't" and "sorry" in other words than the take
+     * does ("у меня не получится" comes out as "I can't make it"), so there those words say
+     * nothing about a refusal. In the speaker's own language they count unless the take
+     * itself says the same thing.
+     */
+    internal fun looksLikeRefusal(
         answer: String,
         body: String,
+        translating: Boolean = false,
     ): Boolean {
         val a = answer.lowercase()
         val b = body.lowercase()
-        return refusalMarkers.any { it in a && it !in b }
+
+        fun found(
+            markers: List<String>,
+            said: List<String>,
+        ): Boolean = said.none { it in b } && markers.any { it in a && it !in b }
+        if (found(aboutItselfMarkers, saysTranscript)) return true
+        if (translating) return false
+        return found(cannotMarkers, saysCannot) || found(sorryMarkers, saysSorry)
     }
 
     /**
@@ -389,7 +398,7 @@ object Brain {
             )
         }
         if (answer.isBlank()) throw BrainException(say("нейросеть вернула пустой ответ", "the model returned an empty answer"))
-        if (command == null && looksLikeRefusal(answer, body)) {
+        if (command == null && looksLikeRefusal(answer, body, translating)) {
             throw BrainException(say("нейросеть ответила не по делу", "the model answered off the point"))
         }
         return answer
