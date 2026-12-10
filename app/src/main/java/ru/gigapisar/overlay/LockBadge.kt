@@ -43,16 +43,16 @@ class LockBadge(
             invalidate()
         }
 
-    private val halo = 0xF2FFFFFF.toInt()
+    private val halo = Glass.HALO
     private val icon =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
             setShadowLayer(2.5f * density, 0f, 0f, halo)
         }
     private val keyhole = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val stroke =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -60,7 +60,7 @@ class LockBadge(
         }
     private val arrow =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF1FA3D6.toInt()
+            color = Glass.ICON
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -71,8 +71,8 @@ class LockBadge(
     init {
         setBackgroundColor(Color.TRANSPARENT)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        // Shadow layers under shapes need a software layer on older systems.
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        // Shadow layers under shapes need a software layer on older systems; newer ones draw them on the GPU.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -93,10 +93,15 @@ class LockBadge(
         val a = 6.5f * density
         for (i in 0..2) {
             val y = start + dir * i * 13 * density
-            arrow.alpha = (255 * ((0.95f - 0.32f * i) + 0.35f * progress).coerceIn(0.15f, 1f)).toInt()
+            // A slow wave runs along them toward the lock, as along the arrows to the bin.
+            val t = android.os.SystemClock.uptimeMillis() / 1000f
+            val ripple = 0.2f * kotlin.math.sin(t * 2f * Math.PI.toFloat() - i * 0.9f)
+            arrow.alpha = (255 * ((0.95f - 0.32f * i) + ripple + 0.35f * progress).coerceIn(0.15f, 1f)).toInt()
             canvas.drawLine(cx - a, y - dir * a * 0.5f, cx, y + dir * a * 0.5f, arrow)
             canvas.drawLine(cx, y + dir * a * 0.5f, cx + a, y - dir * a * 0.5f, arrow)
         }
+        // The wave runs while the lock is on screen (it fades in from alpha 0) and not yet locked.
+        if (isAttachedToWindow && visibility == VISIBLE && !locked) postInvalidateOnAnimation()
     }
 
     private fun drawLock(

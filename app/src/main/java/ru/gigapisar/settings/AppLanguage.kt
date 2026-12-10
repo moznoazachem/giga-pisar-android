@@ -1,6 +1,8 @@
 package ru.gigapisar.settings
 
+import android.app.LocaleManager
 import android.content.Context
+import android.os.Build
 import android.content.res.Configuration
 import java.util.Locale
 
@@ -36,8 +38,10 @@ object AppLanguage {
     /** The context to take strings from: [base] itself for the system language, else one in the chosen language. */
     fun wrap(base: Context): Context {
         val language = get(base)
-        if (language == SYSTEM) return base
-        val locale = Locale.forLanguageTag(language)
+        // Left to the system: Android may still hold a language for this app alone (its
+        // per-app language setting). Activities get it by themselves, the service does not.
+        val locale =
+            if (language == SYSTEM) perApp(base) ?: return base else Locale.forLanguageTag(language)
         val config = Configuration(base.resources.configuration)
         config.setLocale(locale)
         return base.createConfigurationContext(config)
@@ -48,6 +52,13 @@ object AppLanguage {
         when (get(context)) {
             RUSSIAN -> true
             ENGLISH -> false
-            else -> Locale.getDefault().language == "ru"
+            else -> (perApp(context) ?: Locale.getDefault()).language == "ru"
         }
+
+    /** The language picked for this app alone in Android's settings, if any (Android 13 and up). */
+    private fun perApp(context: Context): Locale? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val locales = context.getSystemService(LocaleManager::class.java)?.applicationLocales ?: return null
+        return if (locales.isEmpty) null else locales[0]
+    }
 }

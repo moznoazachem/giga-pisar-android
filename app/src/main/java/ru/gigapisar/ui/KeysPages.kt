@@ -1,10 +1,14 @@
 package ru.gigapisar.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,6 +36,7 @@ internal fun lowerKeySummary(
                 TakeEdit.TIDY -> R.string.lower_sum_tidy
                 TakeEdit.SHORTEN -> R.string.lower_sum_short
                 TakeEdit.TRANSLATE -> R.string.lower_sum_translate
+                TakeEdit.CUSTOM -> R.string.lower_sum_custom
             },
         )
     return if (sends) text + stringResource(R.string.lower_sum_sends) else text
@@ -52,6 +57,7 @@ internal fun upperKeySummary(
                     brain.upper == UpperKey.TIDY -> R.string.upper_sum_tidy
                     brain.upper == UpperKey.SHORTEN -> R.string.upper_sum_short
                     brain.upper == UpperKey.TRANSLATE -> R.string.upper_sum_translate
+                    brain.upper == UpperKey.CUSTOM -> R.string.upper_sum_custom
                     else -> R.string.upper_sum_original
                 }
         },
@@ -103,11 +109,12 @@ private val edits =
 
 /**
  * Volume down: it always records, so the page is about what the dictation goes in as and
- * whether a short press sends it. The floating button puts the text in the same way.
+ * whether a short press sends it. With [fab], the same choice for the floating button, its own.
  */
 @Composable
 internal fun LowerKeyPage(
     brain: SettingsRepository.BrainSettings,
+    fab: Boolean = false,
     sendKey: Boolean,
     textField: Boolean,
     keyEnabled: Boolean,
@@ -118,20 +125,26 @@ internal fun LowerKeyPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ready = brainReady(context, brain)
-    val lower = if (ready) brain.lower else TakeEdit.NONE
+    val lower = if (!ready) TakeEdit.NONE else if (fab) brain.fab else brain.lower
+    val setEdit: suspend (TakeEdit) -> Unit = { edit ->
+        if (fab) SettingsRepository.setFabEdit(context, edit) else SettingsRepository.setLowerEdit(context, edit)
+    }
 
-    SettingsGroup(
-        rows =
-            listOf<@Composable () -> Unit>({
-                OneRow(title = stringResource(R.string.lower_hold), subtitle = stringResource(R.string.lower_hold_hint))
-            }),
-    )
-
-    SectionTitle(R.string.lower_text_title)
+    if (!fab) {
+        SettingsGroup(
+            rows =
+                listOf<@Composable () -> Unit>({
+                    OneRow(title = stringResource(R.string.lower_hold), subtitle = stringResource(R.string.lower_hold_hint))
+                }),
+        )
+        SectionTitle(R.string.lower_text_title)
+    } else {
+        Spacer(modifier = Modifier.height(8.dp))
+    }
     val rows = mutableListOf<@Composable () -> Unit>()
     rows += {
         ChoiceRow(R.string.lower_plain, R.string.lower_plain_hint, lower == TakeEdit.NONE) {
-            scope.launch { SettingsRepository.setLowerEdit(context, TakeEdit.NONE) }
+            scope.launch { setEdit(TakeEdit.NONE) }
         }
     }
     val titles =
@@ -143,17 +156,38 @@ internal fun LowerKeyPage(
                 subtitle = stringResource(hint),
                 own = brain.prompts.of(kind) != null,
                 selected = lower == edit,
-                onSelect = { scope.launch { SettingsRepository.setLowerEdit(context, edit) } },
+                onSelect = { scope.launch { setEdit(edit) } },
                 onOpen = { onEditPrompt(kind) },
                 enabled = ready,
             )
         }
         if (edit == TakeEdit.TRANSLATE && lower == TakeEdit.TRANSLATE) {
             rows += {
-                TranslateLanguageRow(language = brain.lowerLanguage) { language ->
-                    scope.launch { SettingsRepository.setLowerLanguage(context, language) }
+                TranslateLanguageRow(language = if (fab) brain.fabLanguage else brain.lowerLanguage) { language ->
+                    scope.launch {
+                        if (fab) SettingsRepository.setFabLanguage(context, language) else SettingsRepository.setLowerLanguage(context, language)
+                    }
                 }
             }
+            rows += {
+                SwitchItem(
+                    title = R.string.brain_translate_short,
+                    subtitle = R.string.brain_translate_short_hint,
+                    checked = brain.translateShort,
+                    enabled = true,
+                    onChange = { on -> scope.launch { SettingsRepository.setBrainTranslateShort(context, on) } },
+                )
+            }
+        }
+    }
+    rows += {
+        KeyActionRow(
+            action = if (fab) brain.fabAction else brain.lowerAction,
+            selected = lower == TakeEdit.CUSTOM,
+            enabled = ready,
+            of = if (fab) ActionOf.FAB else ActionOf.LOWER,
+        ) {
+            scope.launch { setEdit(TakeEdit.CUSTOM) }
         }
     }
     // A translation is wanted for a short take too, so the switch has nothing to say then.
@@ -171,7 +205,7 @@ internal fun LowerKeyPage(
     SettingsGroup(rows = rows, note = stringResource(R.string.lower_text_note))
     if (!ready) ConnectBrainRow(onOpenBrain)
 
-    if (textField && keyEnabled) {
+    if (textField && keyEnabled && !fab) {
         SectionTitle(R.string.lower_tap_title)
         SettingsGroup(
             rows =
@@ -198,7 +232,7 @@ internal fun UpperKeyPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ready = brainReady(context, brain)
-    val upper = brain.upper
+    val upper = brain.upperPicked
 
     fun pick(key: UpperKey) {
         scope.launch { SettingsRepository.setUpperKey(context, key) }
@@ -232,6 +266,20 @@ internal fun UpperKeyPage(
                     scope.launch { SettingsRepository.setUpperLanguage(context, language) }
                 }
             }
+            rows += {
+                SwitchItem(
+                    title = R.string.brain_translate_short,
+                    subtitle = R.string.brain_translate_short_hint,
+                    checked = brain.translateShort,
+                    enabled = true,
+                    onChange = { on -> scope.launch { SettingsRepository.setBrainTranslateShort(context, on) } },
+                )
+            }
+        }
+    }
+    rows += {
+        KeyActionRow(action = brain.upperAction, selected = upper == UpperKey.CUSTOM, enabled = ready, of = ActionOf.UPPER) {
+            pick(UpperKey.CUSTOM)
         }
     }
     rows += {
@@ -239,7 +287,66 @@ internal fun UpperKeyPage(
             pick(UpperKey.ORIGINAL)
         }
     }
-    rows += { ChoiceRow(R.string.upper_volume, R.string.upper_volume_hint, upper == UpperKey.VOLUME) { pick(UpperKey.VOLUME) } }
     SettingsGroup(rows = rows, note = stringResource(R.string.upper_note))
     if (!ready) ConnectBrainRow(onOpenBrain)
+}
+
+/**
+ * "Your own action" in the list of a volume key: the name opens the page to write it, the circle
+ * picks it. With nothing written yet, picking it opens the page first.
+ */
+@Composable
+private fun KeyActionRow(
+    action: String,
+    selected: Boolean,
+    enabled: Boolean,
+    of: ActionOf,
+    onSelect: () -> Unit,
+) {
+    ChoiceAndOpenRow(
+        title = stringResource(R.string.key_action),
+        subtitle =
+            action.trim().takeIf { it.isNotEmpty() }?.let { if (it.length > 80) it.take(80).trimEnd() + "…" else it }
+                ?: stringResource(R.string.key_action_empty),
+        own = false,
+        selected = selected,
+        onSelect = { if (action.isBlank()) KeyActionEditing.of = of else onSelect() },
+        onOpen = { KeyActionEditing.of = of },
+        enabled = enabled,
+    )
+}
+
+/**
+ * A volume key on the "volume keys" page: the switch turns the key off (then it is a plain
+ * volume key), the name opens what it does.
+ */
+@Composable
+internal fun VolumeKeyRow(
+    lower: Boolean,
+    summary: String,
+    onOpen: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val brain = SettingsRepository.brain(context).collectAsState(initial = null).value ?: return
+    val both = SettingsRepository.volumeKeyEnabled(context).collectAsState(initial = true).value
+    // With recording by key off on the main list, both keys read as off here.
+    val on = both && if (lower) brain.lowerOn else brain.upperOn
+    SwitchAndOpenRow(
+        title = if (lower) R.string.key_down_title else R.string.key_up_title,
+        subtitle = if (on) summary else stringResource(R.string.key_off_summary),
+        checked = on,
+        onChange = { value ->
+            scope.launch {
+                SettingsRepository.setKeyOn(context, lower, value)
+                // A key switched on here turns recording by key on too, the other key staying off
+                // as it was shown.
+                if (value && !both) {
+                    SettingsRepository.setKeyOn(context, !lower, false)
+                    SettingsRepository.setVolumeKeyEnabled(context, true)
+                }
+            }
+        },
+        onOpen = onOpen,
+    )
 }

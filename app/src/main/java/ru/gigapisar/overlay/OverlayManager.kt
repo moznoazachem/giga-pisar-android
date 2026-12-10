@@ -18,11 +18,6 @@ class OverlayManager(
         private const val POSITION_PREFERENCES = "overlay_position"
         private const val POSITION_X_KEY = "x"
         private const val POSITION_Y_KEY = "y"
-        private const val HANDLE_RIGHT_KEY = "handle_right"
-        private const val HANDLE_Y_KEY = "handle_y"
-
-        /** Lower than the middle: under the thumb, and below where other edge panels usually sit. */
-        private const val HANDLE_DEFAULT_Y = 0.58f
 
         private const val GEOMETRY_KEY = "geometry"
 
@@ -40,16 +35,16 @@ class OverlayManager(
         private const val BAR_MAX_DP = 150
         private const val BAR_MIN_DP = 100
 
-        /*
-         * The edge works as a magnet. A button dragged with the finger this close to a screen
-         * edge is caught by it; a caught button lets go once the finger is this far from the edge.
-         * The gap between the two keeps it from flickering at the border.
-         */
-        private const val CATCH_DP = 20
-        private const val RELEASE_DP = 46
+        /** A thrown button glides on like a puck on ice: this far ahead per unit of speed (ms). */
+        private const val GLIDE_PROJECT_MS = 80f
 
-        /** A touch on the strip first brings out this much of the drop, under the finger. */
-        private const val PEEK_DP = 9
+        /** Slower than this when let go (dp per ms) is a move, not a throw: the button stays put. */
+        private const val MIN_THROW_DP_PER_MS = 0.5f
+
+        /** How far the column of buttons after a dictation was moved from its usual place. */
+        private const val CHOICES_INWARD_KEY = "choices_inward"
+        private const val CHOICES_AWAY_KEY = "choices_away"
+        private const val GLIDE_MS = 260L
 
         /** A dragged button trails the finger by about this much: it is heavy and never jumps. */
         private const val FOLLOW_MS = 120f
@@ -68,11 +63,8 @@ class OverlayManager(
     /** The button's window is bigger while a recording or a recognition is under way. */
     private var expanded = false
 
-    /** The window is as big while the edge holds a dragged button: the drop needs the room. */
-    private var stretched = false
-
     private val buttonSize: Int
-        get() = ((if (expanded || stretched) ACTIVE_SIZE_DP else IDLE_SIZE_DP) * density * scale).roundToInt()
+        get() = ((if (expanded) ACTIVE_SIZE_DP else IDLE_SIZE_DP) * density * scale).roundToInt()
 
     /** Transparent room between the window's edge and the circle while recording. */
     private val activeInset: Int
@@ -87,12 +79,6 @@ class OverlayManager(
 
     /** The button was moved while its window was big: its place is where it is now. */
     private var movedWhileExpanded = false
-
-    /** The button went into the edge or came out of it by a gesture; the owner saves the setting. */
-    var onTuckedChange: ((Boolean) -> Unit)? = null
-
-    /** A short tick when the edge catches the button or lets it go. */
-    var onTick: (() -> Unit)? = null
 
     private val windowManager =
         service.getSystemService(
@@ -118,71 +104,18 @@ class OverlayManager(
 
     private var attached = false
 
-    /*
-     * Edge handle mode: at rest the button is hidden and a narrow strip sits at a screen edge.
-     * Holding the strip slides the button out next to it and dictates as holding the button
-     * does; when the dictation is over the button goes back in.
-     */
-    private val handle = EdgeHandle(service)
-
-    private val handleParams =
-        WindowManager
-            .LayoutParams(
-                (EdgeHandle.WIDTH_DP * density).roundToInt(),
-                (EdgeHandle.HEIGHT_DP * density).roundToInt(),
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT,
-            ).apply { gravity = Gravity.TOP or Gravity.START }
-
-    private var handleRight = true
-    private var handleY = HANDLE_DEFAULT_Y
-
-    /** A finger is moving the button right now. */
-    private var dragging = false
-
-    /** The dragged button is held by a screen edge (see [CATCH_DP]), and by which one. */
-    private var caught = false
-    private var caughtRight = true
-
-    /** A drag that starts with the finger already at the edge must leave it once before it can be caught. */
-    private var catchArmed = true
+    /** The finger's speed while dragging, px per ms, smoothed: what a throw carries on with. */
+    private var flingVx = 0f
+    private var flingVy = 0f
+    private var flingAt = 0L
+    private var flingX = 0f
+    private var flingY = 0f
+    private var glide: android.animation.ValueAnimator? = null
 
     /** Where the dragged button is headed, before rounding to pixels. */
     private var dragX = 0f
     private var dragY = 0f
     private var followFrameAt = 0L
-
-    /** What the service last asked for: the button (or its strip) on screen or not. */
-    private var wanted = false
-
-    /** A recording or a recognition is under way. */
-    private var active = false
-
-    /** The button is out of the strip. */
-    private var buttonOut = false
-
-    var edgeHandle = false
-        set(value) {
-            if (field == value) return
-            field = value
-            hideChrome()
-            // A button that is on screen now counts as "out": it goes in unless a recording runs.
-            buttonOut = value && button.visibility == android.view.View.VISIBLE
-            if (value) {
-                loadHandlePosition()
-            } else {
-                freeButton()
-                removeWindow(handle)
-                if (attached) {
-                    restorePosition()
-                    syncTargets()
-                    updateWindow(button, params)
-                }
-            }
-            setButtonVisible(wanted)
-        }
 
     /*
      * While recording: the strip with the time and "‹ ‹ Cancel" next to the button and the
@@ -287,17 +220,6 @@ class OverlayManager(
             hideChrome()
             onRecordingCancel()
         }
-
-        handle.onTouch = { event ->
-            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) slideButtonOut(peekAt = event.rawY)
-            val taken = button.externalTouch(event)
-            val over =
-                event.actionMasked == android.view.MotionEvent.ACTION_UP ||
-                    event.actionMasked == android.view.MotionEvent.ACTION_CANCEL
-            // A touch that started nothing (not ready, already busy) must not leave the button out.
-            if (over || !taken) button.post { applyHandleMode() }
-            taken
-        }
     }
 
     fun attach() {
@@ -321,18 +243,11 @@ class OverlayManager(
     }
 
     fun setButtonVisible(visible: Boolean) {
-        wanted = visible
-
         if (!attached && visible) {
             attach()
         }
 
         if (!attached) {
-            return
-        }
-
-        if (edgeHandle) {
-            applyHandleMode()
             return
         }
 
@@ -344,8 +259,16 @@ class OverlayManager(
         }
     }
 
+    /** How dense the glass of the button is (the settings slider). */
+    fun setGlassOpacity(value: Float) {
+        if (Glass.opacity == value) return
+        Glass.opacity = value
+        button.invalidate()
+    }
+
     /** Resizes the button (the settings slider); keeps its centre where it was and on screen. */
     fun setScale(value: Float) {
+        stopGlide()
         if (value == scale) return
         val oldSize = buttonSize
         scale = value
@@ -358,7 +281,6 @@ class OverlayManager(
             (params.x + (oldSize - newSize) / 2).coerceIn(edgeMargin, (bounds.width - newSize - edgeMargin).coerceAtLeast(edgeMargin))
         params.y =
             (params.y + (oldSize - newSize) / 2).coerceIn(edgeMargin, (bounds.height - newSize - edgeMargin).coerceAtLeast(edgeMargin))
-        if (edgeHandle) placeButtonAtHandle()
         if (attached) {
             try {
                 windowManager.updateViewLayout(button, params)
@@ -368,22 +290,18 @@ class OverlayManager(
         }
     }
 
-    /**
-     * The size slider is moving: in edge handle mode the button comes out so the size is visible,
-     * and goes back behind the strip when the preview ends.
-     */
+    /** The button is a sample on its settings page, or while a slider there moves. */
     var previewing = false
         set(value) {
             if (field == value) return
             field = value
-            if (!edgeHandle || !wanted) return
-            if (value) slideButtonOut() else applyHandleMode()
+            // A sample on the settings page: it can be moved about, but a press records nothing.
+            button.sampleOnly = value
         }
 
     /** Half-transparent while the app is not ready (no model yet): a tap then leads to setup. */
     fun setAvailable(available: Boolean) {
         button.dimmed = !available
-        handle.dimmed = !available
     }
 
     /** Microphone level source for the pulse while recording. */
@@ -397,9 +315,7 @@ class OverlayManager(
         button.setState(
             RecordingButton.State.IDLE,
         )
-        active = false
         setExpanded(false)
-        if (edgeHandle) applyHandleMode()
     }
 
     /**
@@ -407,6 +323,7 @@ class OverlayManager(
      * at rest the window is no bigger than the small button, so it swallows no stray touches.
      */
     private fun setExpanded(value: Boolean) {
+        stopGlide()
         if (expanded == value) return
         val old = buttonSize
         if (value) {
@@ -416,8 +333,6 @@ class OverlayManager(
         }
         expanded = value
         val size = buttonSize
-        // Already that size for a drag at the edge: nothing to move.
-        if (size == old) return
         val shift = (size - old) / 2
         params.width = size
         params.height = size
@@ -433,39 +348,8 @@ class OverlayManager(
         if (attached) updateWindow(button, params)
     }
 
-    /** Same room as for a recording, around the same centre, while the edge holds a dragged button. */
-    private fun setStretched(value: Boolean) {
-        if (stretched == value) return
-        val old = buttonSize
-        stretched = value
-        val size = buttonSize
-        if (size == old) return
-        val shift = (size - old) / 2
-        val bounds = getScreenBounds()
-        params.width = size
-        params.height = size
-        params.x = (params.x - shift).coerceIn(0, (bounds.width - size).coerceAtLeast(0))
-        params.y = (params.y - shift).coerceIn(0, (bounds.height - size).coerceAtLeast(0))
-        syncTargets()
-        if (attached) updateWindow(button, params)
-    }
-
-    /** The circle back in the middle of its window, no drop: an ordinary floating button. */
-    private fun freeButton() {
-        button.gooTo(0f, instant = true)
-        button.stickSide = 0
-        button.setReach(null)
-    }
-
-    private fun stickButton(right: Boolean) {
-        button.stickSide = if (right) 1 else -1
-        button.gooReach = RELEASE_DP * density
-    }
-
     /** Hints (strip and lock) only when the button itself started the recording. */
     fun setRecording(withHints: Boolean = true) {
-        active = true
-        letButtonOut()
         setExpanded(true)
         keepScreenOn(true)
         button.setState(
@@ -490,11 +374,6 @@ class OverlayManager(
      * on screen it drops the lock hint and starts taking taps on "Cancel".
      */
     fun lockHandsFree() {
-        // Hands-free ends with a tap on the button, so in edge handle mode it has to come out.
-        if (edgeHandle && wanted && attached) {
-            slideButtonOut()
-            letButtonOut()
-        }
         button.handsFree = true
         button.setState(RecordingButton.State.RECORDING)
 
@@ -515,7 +394,6 @@ class OverlayManager(
         }
 
     fun setProcessing() {
-        active = true
         hideChrome()
         setExpanded(true)
         keepScreenOn(true)
@@ -708,11 +586,181 @@ class OverlayManager(
         }
     }
 
+    private var choices: TakeChoicesView? = null
+
+    /** Where the column is and where it would be if never moved: for moving and shrinking it. */
+    private class ChoicesPlace(
+        val layout: WindowManager.LayoutParams,
+        var homeX: Int,
+        var homeY: Int,
+        val inwardSign: Int,
+        val awaySign: Int,
+    )
+
+    private var choicesPlace: ChoicesPlace? = null
+    private var choicesPick: ((TakeChoicesView.Choice) -> Unit)? = null
+
+    /** Whether the buttons after a dictation are on screen. */
+    val choicesShown: Boolean get() = choices?.parent != null
+
+    /**
+     * The buttons after a dictation, in a column above the floating button (below it when the
+     * button sits near the top), on the same side of the screen as the button.
+     */
+    fun showChoices(
+        list: List<TakeChoicesView.Choice>,
+        onPick: (TakeChoicesView.Choice) -> Unit,
+        onOutside: () -> Unit,
+        onMoved: () -> Unit = {},
+    ) {
+        hideChoices()
+        if (!attached || list.isEmpty()) return
+        val bounds = getScreenBounds()
+        val size = buttonSize
+        val centerX = (params.x + size / 2).coerceIn(0, bounds.width)
+        val centerY = (params.y + size / 2).coerceIn(0, bounds.height)
+        val right = centerX >= bounds.width / 2
+        val view = TakeChoicesView(service, right, onOutside)
+        view.setChoices(list, onPick)
+        view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(bounds.width, android.view.View.MeasureSpec.AT_MOST),
+            android.view.View.MeasureSpec.makeMeasureSpec(bounds.height, android.view.View.MeasureSpec.AT_MOST),
+        )
+        // A few pixels to spare: a window cut to the measured width may still break a label.
+        val width = view.measuredWidth + (4 * density).roundToInt()
+        val height = view.measuredHeight
+        // Shown once the button is back to its size at rest.
+        val radius = (RecordingButton.IDLE_RADIUS_DP * scale * density).roundToInt()
+        val gap = (2 * density).roundToInt()
+        val above = centerY - radius - gap - height
+        val upward = above >= statusBarHeight()
+        val maxX = maxOf(0, bounds.width - width)
+        val maxY = maxOf(0, bounds.height - height)
+        // The usual place, by the button; the column then goes where it was last moved to,
+        // counted toward the middle of the screen and away from the button, so it still fits
+        // when the button has changed sides.
+        val pad = view.paddingLeft
+        val homeX = (if (right) centerX + radius + pad - width else centerX - radius - pad).coerceIn(0, maxX)
+        val homeY = if (upward) above else (centerY + radius + gap).coerceAtMost(maxY)
+        val inwardSign = if (right) -1 else 1
+        val awaySign = if (upward) -1 else 1
+        val prefs = service.getSharedPreferences(POSITION_PREFERENCES, Context.MODE_PRIVATE)
+        val inward = prefs.getInt(CHOICES_INWARD_KEY, 0)
+        val away = prefs.getInt(CHOICES_AWAY_KEY, 0)
+        lateinit var place: ChoicesPlace
+        val layout =
+            WindowManager
+                .LayoutParams(
+                    width,
+                    height,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    // The column's padding is the shadow's room: the buttons line up with the circle.
+                    x = (homeX + inward * inwardSign).coerceIn(0, maxX)
+                    y = (homeY + away * awaySign).coerceIn(0, maxY)
+                }
+        // A finger that slides on a button takes the whole column along instead of pressing it.
+        var fromX = 0f
+        var fromY = 0f
+        view.onDragStart = {
+            fromX = layout.x.toFloat()
+            fromY = layout.y.toFloat()
+        }
+        view.onDrag = { dx, dy ->
+            fromX = (fromX + dx).coerceIn(0f, maxX.toFloat())
+            fromY = (fromY + dy).coerceIn(0f, maxY.toFloat())
+            layout.x = fromX.roundToInt()
+            layout.y = fromY.roundToInt()
+            updateWindow(view, layout)
+            onMoved()
+        }
+        place = ChoicesPlace(layout, homeX, homeY, inwardSign, awaySign)
+        view.onDragEnd = {
+            prefs
+                .edit()
+                .putInt(CHOICES_INWARD_KEY, (layout.x - place.homeX) * place.inwardSign)
+                .putInt(CHOICES_AWAY_KEY, (layout.y - place.homeY) * place.awaySign)
+                .apply()
+        }
+        view.alpha = 0f
+        view.translationY = (if (upward) 12 else -12) * density
+        addWindow(view, layout)
+        if (view.parent == null) return
+        choices = view
+        choicesPlace = place
+        choicesPick = onPick
+        view.animate().alpha(1f).translationY(0f).setDuration(160).start()
+    }
+
+    /**
+     * The column after an edit or an undo: used buttons go, "Undo" comes and goes. It changes in
+     * place: the end by the floating button and the side the buttons line up on stay put.
+     */
+    fun updateChoices(list: List<TakeChoicesView.Choice>) {
+        val view = choices ?: return
+        val place = choicesPlace ?: return
+        val pick = choicesPick ?: return
+        if (list.isEmpty()) {
+            hideChoices()
+            return
+        }
+        view.setChoices(list, pick)
+        val bounds = getScreenBounds()
+        view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(bounds.width, android.view.View.MeasureSpec.AT_MOST),
+            android.view.View.MeasureSpec.makeMeasureSpec(bounds.height, android.view.View.MeasureSpec.AT_MOST),
+        )
+        val width = view.measuredWidth + (4 * density).roundToInt()
+        val height = view.measuredHeight
+        val layout = place.layout
+        if (place.inwardSign < 0) {
+            // On the right: the right edge stays.
+            val grow = width - layout.width
+            layout.x -= grow
+            place.homeX -= grow
+        }
+        if (place.awaySign < 0) {
+            // Above the button: the bottom stays.
+            val grow = height - layout.height
+            layout.y -= grow
+            place.homeY -= grow
+        }
+        layout.width = width
+        layout.height = height
+        layout.x = layout.x.coerceIn(0, maxOf(0, bounds.width - width))
+        layout.y = layout.y.coerceIn(0, maxOf(0, bounds.height - height))
+        updateWindow(view, layout)
+    }
+
+    fun setChoicesBusy(
+        busy: Boolean,
+        id: String? = null,
+    ) {
+        choices?.setBusy(busy, id)
+    }
+
+    fun hideChoices() {
+        val view = choices ?: return
+        choices = null
+        choicesPlace = null
+        choicesPick = null
+        view.animate().cancel()
+        removeWindow(view)
+    }
+
     fun remove() {
+        glide?.cancel()
+        glide = null
+        hideChoices()
         cancelPendingFrameUpdate()
         hideChrome()
         dropChromeWindows()
-        removeWindow(handle)
 
         if (!attached) {
             return
@@ -791,146 +839,20 @@ class OverlayManager(
         targetY = params.y
     }
 
-    /** Edge handle mode: who is on screen right now, the strip or the button next to it. */
-    private fun applyHandleMode() {
-        if (!edgeHandle || !attached) return
-        if (!wanted) {
-            hideChrome()
-            buttonOut = false
-            button.hideAnimated()
-            removeWindow(handle)
-            return
-        }
-        if (handle.parent == null) {
-            layoutHandle()
-            addWindow(handle, handleParams)
-        }
-        if (previewing) {
-            slideButtonOut()
-        } else if (!active && !dragging && buttonOut) {
-            buttonOut = false
-            val edgeX = if (handleRight) (getScreenBounds().width - buttonSize).coerceAtLeast(0) else 0
-            if (params.x == edgeX) {
-                // The drop is drawn back into the edge, and only then gone.
-                stickButton(handleRight)
-                button.gooTo(1f)
-                button.reachTo(button.hiddenReach) { if (!buttonOut) button.hideNow() }
-            } else {
-                // Somewhere on the screen (the switch in the settings): no edge next to it to go into.
-                button.hideAnimated()
-            }
-        }
-        handle.resting = !buttonOut
-    }
-
-    /**
-     * The button comes out of the edge as a drop, level with the strip. With [peekAt] (where the
-     * finger touched the strip) only a little of it shows, under the finger, until the touch
-     * turns into a recording or a pull.
-     */
-    private fun slideButtonOut(peekAt: Float? = null) {
-        if (buttonOut || !attached) return
-        placeButtonAtHandle()
-        if (peekAt != null) {
-            val size = buttonSize
-            params.y = (peekAt - size / 2f).roundToInt().coerceIn(0, (getScreenBounds().height - size).coerceAtLeast(0))
-            syncTargets()
-        }
-        updateWindow(button, params)
-        buttonOut = true
-        handle.resting = false
-        stickButton(handleRight)
-        if (button.visibility != android.view.View.VISIBLE) {
-            button.setReach(button.hiddenReach)
-            button.gooTo(1f, instant = true)
-        }
-        button.showAnimated()
-        if (peekAt != null) {
-            button.gooTo(1f)
-            button.reachTo(PEEK_DP * density)
-        } else {
-            letButtonOut()
-        }
-    }
-
-    /** All the way out, and the neck lets go. */
-    private fun letButtonOut() {
-        if (!edgeHandle || !buttonOut || button.stickSide == 0) return
-        button.reachTo(null)
-        button.gooTo(0f)
-    }
-
-    private fun placeButtonAtHandle() {
-        val bounds = getScreenBounds()
-        val size = buttonSize
-        params.x = if (handleRight) bounds.width - size else 0
-        params.y =
-            (handleParams.y + handleParams.height / 2 - size / 2)
-                .coerceIn(0, (bounds.height - size).coerceAtLeast(0))
-        syncTargets()
-    }
-
-    private fun layoutHandle() {
-        val bounds = getScreenBounds()
-        handle.onRight = handleRight
-        handleParams.x = if (handleRight) bounds.width - handleParams.width else 0
-        handleParams.y = clampHandleY((bounds.height * handleY).roundToInt() - handleParams.height / 2, bounds)
-    }
-
-    private fun clampHandleY(
-        y: Int,
-        bounds: ScreenBounds,
-    ): Int {
-        val top = statusBarHeight()
-        return y.coerceIn(top, (bounds.height - handleParams.height - top).coerceAtLeast(top))
-    }
-
-    private fun loadHandlePosition() {
-        val preferences = service.getSharedPreferences(POSITION_PREFERENCES, Context.MODE_PRIVATE)
-        handleRight = preferences.getBoolean(HANDLE_RIGHT_KEY, true)
-        handleY = preferences.getFloat(HANDLE_Y_KEY, HANDLE_DEFAULT_Y).coerceIn(0f, 1f)
-    }
-
-    /** A finger took the button (or its strip) to move it. In the edge it starts out caught. */
+    /** A finger took the button to move it. */
     private fun beginDrag() {
         cancelPendingFrameUpdate()
-        dragging = true
-        val bounds = getScreenBounds()
-        val start = button.touchX
-        catchArmed = minOf(start, bounds.width - start) >= CATCH_DP * density
+        glide?.cancel()
+        glide = null
+        flingVx = 0f
+        flingVy = 0f
+        flingAt = android.os.SystemClock.uptimeMillis()
+        flingX = button.touchX
+        flingY = button.touchY
         followFrameAt = 0L
-        if (edgeHandle) {
-            slideButtonOut()
-            catchButton(handleRight, bounds)
-        } else {
-            caught = false
-            dragX = params.x.toFloat()
-            dragY = params.y.toFloat()
-            syncTargets()
-        }
-    }
-
-    /** The edge takes hold: the window is pinned to it and the circle hangs from it as a drop. */
-    private fun catchButton(
-        right: Boolean,
-        bounds: ScreenBounds,
-    ) {
-        // Where the circle is now, so that it does not jump when its window changes.
-        val centre = params.x + buttonSize / 2f
-        val from = if (right) bounds.width - centre else centre
-        caught = true
-        caughtRight = right
-        setStretched(true)
-        val size = buttonSize
-        params.x = if (right) (bounds.width - size).coerceAtLeast(0) else 0
-        syncTargets()
-        updateWindow(button, params)
         dragX = params.x.toFloat()
         dragY = params.y.toFloat()
-        val already = button.stickSide == (if (right) 1 else -1)
-        stickButton(right)
-        if (!already) button.setReach(from)
-        button.gooTo(1f)
+        syncTargets()
     }
 
     private fun moveBy(
@@ -943,60 +865,12 @@ class OverlayManager(
 
         if (expanded) movedWhileExpanded = true
 
+        // No magnet at the edges: the button goes with the finger and stays on the screen.
         val bounds = getScreenBounds()
-        val fingerX = button.touchX
-        val fingerY = button.touchY
-
-        if (caught) {
-            val size = buttonSize
-            val maxY = (bounds.height - size).coerceAtLeast(0).toFloat()
-            val away = if (caughtRight) bounds.width - fingerX else fingerX
-            if (away > RELEASE_DP * density) {
-                // The neck snaps: from here on it is a free button that catches up with the finger.
-                caught = false
-                onTick?.invoke()
-                // Where the circle is on the screen right now: its window is put around that
-                // very spot, so nothing jumps, and then trails to the finger like any drag.
-                val circleX = if (caughtRight) bounds.width - button.reach else button.reach
-                val circleY = params.y + size / 2f
-                freeButton()
-                setStretched(false)
-                val free = buttonSize
-                val maxFreeX = (bounds.width - free).coerceAtLeast(0)
-                val maxFreeY = (bounds.height - free).coerceAtLeast(0)
-                params.x = (circleX - free / 2f).roundToInt().coerceIn(0, maxFreeX)
-                params.y = (circleY - free / 2f).roundToInt().coerceIn(0, maxFreeY)
-                updateWindow(button, params)
-                dragX = (fingerX - free / 2f).coerceIn(0f, maxFreeX.toFloat())
-                dragY = (fingerY - free / 2f).coerceIn(0f, maxFreeY.toFloat())
-                targetX = dragX.roundToInt()
-                targetY = dragY.roundToInt()
-                scheduleFrameUpdate()
-                return
-            }
-            // Held by the edge: the circle goes where the finger is, the neck stretches after it.
-            dragX = if (caughtRight) (bounds.width - size).coerceAtLeast(0).toFloat() else 0f
-            dragY = (fingerY - size / 2f).coerceIn(0f, maxY)
-            button.reachTo(away.coerceAtLeast(4 * density))
-        } else {
-            val size = buttonSize
-            dragX = (dragX + dx).coerceIn(0f, (bounds.width - size).coerceAtLeast(0).toFloat())
-            dragY = (dragY + dy).coerceIn(0f, (bounds.height - size).coerceAtLeast(0).toFloat())
-            val right = fingerX > bounds.width / 2f
-            val away = if (right) bounds.width - fingerX else fingerX
-            if (!catchArmed) {
-                catchArmed = away >= (CATCH_DP + 8) * density
-            } else if (away < CATCH_DP * density) {
-                onTick?.invoke()
-                // Put the window where it was headed first, so the circle is caught from there.
-                targetX = dragX.roundToInt()
-                targetY = dragY.roundToInt()
-                applyPendingPosition()
-                catchButton(right, bounds)
-                button.reachTo(away.coerceAtLeast(4 * density))
-                return
-            }
-        }
+        val size = buttonSize
+        dragX = (dragX + dx).coerceIn(0f, (bounds.width - size).coerceAtLeast(0).toFloat())
+        dragY = (dragY + dy).coerceIn(0f, (bounds.height - size).coerceAtLeast(0).toFloat())
+        trackFling(button.touchX, button.touchY)
 
         targetX = dragX.roundToInt()
         targetY = dragY.roundToInt()
@@ -1053,88 +927,96 @@ class OverlayManager(
         button.postOnAnimation(update)
     }
 
-    /** The finger let go: a caught button stays in its edge, a free one stays where it is. */
+    /** The finger let go: the button glides on and stays where it stops. */
     private fun savePosition() {
-        dragging = false
-        // The button may still be catching up with the finger: put it where it was headed.
-        applyPendingPosition()
+        glideOn()
+    }
 
+    private fun trackFling(
+        x: Float,
+        y: Float,
+    ) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val dt = (now - flingAt).toFloat()
+        if (dt <= 0f) return
+        val k = (dt / 60f).coerceAtMost(1f)
+        flingVx += ((x - flingX) / dt - flingVx) * k
+        flingVy += ((y - flingY) / dt - flingVy) * k
+        flingAt = now
+        flingX = x
+        flingY = y
+    }
+
+    /**
+     * The finger let go of the clear drop: it glides on the way it was thrown and slows down,
+     * at most up to the side of the screen.
+     */
+    private fun glideOn() {
+        cancelPendingFrameUpdate()
         val bounds = getScreenBounds()
-        val preferences = service.getSharedPreferences(POSITION_PREFERENCES, Context.MODE_PRIVATE)
-
-        if (caught) {
-            caught = false
-            val y =
-                if (bounds.height > 0) {
-                    ((params.y + buttonSize / 2f) / bounds.height).coerceIn(0f, 1f)
-                } else {
-                    HANDLE_DEFAULT_Y
-                }
-            setStretched(false)
-            // The smaller window goes back against the edge it hangs from.
-            params.x = if (caughtRight) (bounds.width - buttonSize).coerceAtLeast(0) else 0
-            syncTargets()
-            updateWindow(button, params)
-            preferences
-                .edit()
-                .putBoolean(HANDLE_RIGHT_KEY, caughtRight)
-                .putFloat(HANDLE_Y_KEY, y)
-                .apply()
-            if (edgeHandle) {
-                handleRight = caughtRight
-                handleY = y
-                layoutHandle()
-                updateWindow(handle, handleParams)
-                // Not from inside the touch that is still being delivered.
-                button.post { applyHandleMode() }
-            } else {
-                button.post { tuck() }
-            }
+        val size = buttonSize
+        val maxX = (bounds.width - size).coerceAtLeast(0).toFloat()
+        val maxY = (bounds.height - size).coerceAtLeast(0).toFloat()
+        // A pause before letting go is no throw.
+        val idle = android.os.SystemClock.uptimeMillis() - flingAt > 80
+        // Nor is a slow move: only a real throw sends the button on.
+        val slow = kotlin.math.hypot(flingVx, flingVy) < MIN_THROW_DP_PER_MS * density
+        val vx = if (idle || slow) 0f else flingVx
+        val vy = if (idle || slow) 0f else flingVy
+        val fromX = params.x.toFloat()
+        val fromY = params.y.toFloat()
+        val aimX = dragX + vx * GLIDE_PROJECT_MS
+        val aimY = (dragY + vy * GLIDE_PROJECT_MS).coerceIn(0f, maxY)
+        val toX = aimX.coerceIn(0f, maxX)
+        if (toX == fromX && aimY == fromY) {
+            settle()
             return
         }
+        glide =
+            android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = GLIDE_MS
+                interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    params.x = (fromX + (toX - fromX) * f).roundToInt()
+                    params.y = (fromY + (aimY - fromY) * f).roundToInt()
+                    syncTargets()
+                    updateWindow(button, params)
+                }
+                addListener(
+                    object : android.animation.AnimatorListenerAdapter() {
+                        private var cancelled = false
 
-        preferences
+                        override fun onAnimationCancel(animation: android.animation.Animator) {
+                            cancelled = true
+                        }
+
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (glide === animation) glide = null
+                            if (!cancelled) settle()
+                        }
+                    },
+                )
+                start()
+            }
+    }
+
+    /** A glide still running when the window has to change: it stops here and stays here. */
+    private fun stopGlide() {
+        val running = glide ?: return
+        glide = null
+        running.cancel()
+        settle()
+    }
+
+    private fun settle() {
+        service
+            .getSharedPreferences(POSITION_PREFERENCES, Context.MODE_PRIVATE)
             .edit()
             .putInt(POSITION_X_KEY, params.x)
             .putInt(POSITION_Y_KEY, params.y)
             .putInt(GEOMETRY_KEY, 2)
             .apply()
-        // Pulled out of the edge and left on the screen: from now on it is an ordinary button.
-        if (edgeHandle) button.post { untuck() }
-    }
-
-    /** The edge caught the button and the finger let go: from now on it lives in the edge. */
-    private fun tuck() {
-        if (edgeHandle) return
-        edgeHandle = true
-        onTuckedChange?.invoke(true)
-    }
-
-    /** The button was pulled out of the edge and dropped: it stays where it was dropped. */
-    private fun untuck() {
-        if (!edgeHandle) return
-        edgeHandle = false
-        onTuckedChange?.invoke(false)
-    }
-
-    private fun applyPendingPosition() {
-        if (!attached) {
-            return
-        }
-
-        params.x = targetX
-        params.y = targetY
-
-        try {
-            windowManager.updateViewLayout(
-                button,
-                params,
-            )
-        } catch (_: Exception) {
-            attached = false
-        }
-
-        frameUpdateScheduled = false
     }
 
     private fun cancelPendingFrameUpdate() {
@@ -1160,17 +1042,8 @@ class OverlayManager(
      * distance from the nearer side edge and its share of the height, and stays on screen.
      */
     fun onScreenChanged() {
+        stopGlide()
         if (!attached) return
-        if (edgeHandle) {
-            laidOutFor = getScreenBounds()
-            layoutHandle()
-            updateWindow(handle, handleParams)
-            if (buttonOut && !chromeShown) {
-                buttonOut = false
-                slideButtonOut()
-            }
-            return
-        }
         val bounds = getScreenBounds()
         val before = laidOutFor
         var x = params.x

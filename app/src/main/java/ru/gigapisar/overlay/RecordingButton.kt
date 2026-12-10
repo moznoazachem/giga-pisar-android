@@ -33,6 +33,8 @@ class RecordingButton(
 
         /** The circle is drawn on a 43 dp radius and scaled: small at rest, a little bigger in use. */
         const val IDLE_RADIUS_DP = 22f
+
+
         const val ACTIVE_RADIUS_DP = 29f
 
         /** Swipe distances grow with the button only a little: a long swipe is hard to finish. */
@@ -47,6 +49,9 @@ class RecordingButton(
          */
         const val DRAG_WINDOW_MS = 450L
 
+        /** About 2 mm on any screen. */
+        const val DRAG_SLOP_DP = 13f
+
         /** A touch becomes a recording after this long, so pulling or moving the button records nothing. */
         private const val HOLD_DELAY_MS = 160L
         private const val VISIBILITY_ANIMATION_DURATION = 180L
@@ -55,13 +60,6 @@ class RecordingButton(
         /** The circle waits this long before growing, so a quick drag does not make it flicker. */
         private const val GROW_DELAY_MS = 110L
 
-        /** The spring that carries the circle out of a screen edge and back into it. */
-        // Slow and without a bounce: the drop is thick, it does not twitch after the finger.
-        private const val REACH_STIFFNESS = 170f
-        private const val REACH_DAMPING = 27f
-
-        /** The neck between the edge and the circle grows or thins out over this long. */
-        private const val GOO_MS = 140f
         private const val LOCK_DISTANCE_DP = 80
         private const val CANCEL_DISTANCE_DP = 110
     }
@@ -73,6 +71,13 @@ class RecordingButton(
 
     private val touchSlop =
         ViewConfiguration.get(context).scaledTouchSlop
+
+    /**
+     * How far the finger has to go before a press becomes a move: about 2 mm, so a thumb that
+     * rolls a little while pressing still records instead of shoving the button aside.
+     */
+    private val dragSlop =
+        maxOf(touchSlop.toFloat(), DRAG_SLOP_DP * density)
 
     private var state = State.IDLE
 
@@ -92,7 +97,7 @@ class RecordingButton(
     private var lastRawX = 0f
     private var lastRawY = 0f
 
-    /** Where on the screen the finger was last seen, for the owner (a drop at the edge tucks the button in). */
+    /** Where on the screen the finger was last seen, for the owner (the speed of a throw). */
     val touchX: Float
         get() = lastRawX
 
@@ -172,13 +177,12 @@ class RecordingButton(
     private val lockDistance get() = LOCK_DISTANCE_DP * density * gestureScale(sizeScale)
     private val cancelDistance get() = CANCEL_DISTANCE_DP * density * gestureScale(sizeScale)
 
-    private val paint =
-        Paint(Paint.ANTI_ALIAS_FLAG)
-
+    /** The microphone and the tick: blue with a light halo, to read on the clear drop. */
     private val iconPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = Glass.ICON
             style = Paint.Style.FILL
+            setShadowLayer(3f * density, 0f, 0f, Glass.HALO)
         }
 
     private val circleRadius = CIRCLE_RADIUS_DP * density
@@ -213,18 +217,31 @@ class RecordingButton(
             style = Paint.Style.STROKE
             strokeWidth = 3f * density
             strokeCap = Paint.Cap.ROUND
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
         }
 
-    private var idleShader: Shader? = null
+    /** At rest the button is a drop of clear glass: a rim, a highlight on top, a glint below. */
+    private val dropFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AFFFFFF }
+    private val dropTint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dropRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xC8FFFFFF.toInt()
+    }
+    private val dropEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x2E1A3D7A
+    }
+    private val dropHighlight = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ovalRect = RectF()
+    private val dropGlint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** How long the recording has run, under the button, in its blue with a light halo. */
     private val timePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0B6FA8.toInt()
+            color = Glass.ICON
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setShadowLayer(2.5f * density, 0f, 0f, 0xF2FFFFFF.toInt())
+            setShadowLayer(2.5f * density, 0f, 0f, Glass.HALO)
         }
     private var smoothLevel = 0f
     private var animationStart = 0L
@@ -242,152 +259,6 @@ class RecordingButton(
             val full = (ACTIVE_RADIUS_DP - IDLE_RADIUS_DP) / sizeScale / CIRCLE_RADIUS_DP
             return ((shape - idleShape) / full).coerceIn(0f, 1f)
         }
-
-    /*
-     * Stuck to a screen edge, the button behaves like a drop: the circle sits [reach] pixels
-     * from the edge (less than nothing when it is hidden behind it), a neck of the same colour
-     * joins it to the edge, and a spring moves it. Not stuck, the circle is in the middle of
-     * its window as usual.
-     */
-
-    /** +1 stuck to the right side of the window, -1 to the left, 0 free. */
-    var stickSide = 0
-        set(value) {
-            if (field == value) return
-            field = value
-            invalidate()
-        }
-
-    /** At this distance from the edge the neck is at its thinnest: the owner lets go there. */
-    var gooReach = 0f
-
-    var reach = 0f
-        private set
-    private var reachTarget = 0f
-
-    /** The target is the middle of the window, wherever that is while the window changes size. */
-    private var reachCentred = true
-    private var reachVelocity = 0f
-    private var reachEnd: (() -> Unit)? = null
-    private var goo = 0f
-    private var gooTarget = 0f
-    private var dropFrameAt = 0L
-    private var dropRunning = false
-    private val gooPath = android.graphics.Path()
-    private val gooPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    /** Far enough behind the edge that neither the circle nor its shadow shows. */
-    val hiddenReach: Float
-        get() = -circleRadius * sizeScale * shape * 1.35f
-
-    private val dropFrame =
-        object : Runnable {
-            override fun run() {
-                val now = SystemClock.uptimeMillis()
-                val ms = (now - dropFrameAt).toFloat().coerceIn(4f, 32f)
-                val dt = ms / 1000f
-                dropFrameAt = now
-                val target = if (reachCentred) width / 2f else reachTarget
-                reachVelocity += (REACH_STIFFNESS * (target - reach) - REACH_DAMPING * reachVelocity) * dt
-                reach += reachVelocity * dt
-                goo =
-                    if (goo < gooTarget) {
-                        (goo + ms / GOO_MS).coerceAtMost(gooTarget)
-                    } else {
-                        (goo - ms / GOO_MS).coerceAtLeast(gooTarget)
-                    }
-                invalidate()
-                val settled = abs(target - reach) < 0.5f && abs(reachVelocity) < 12f
-                if (settled) {
-                    reach = target
-                    reachVelocity = 0f
-                    val end = reachEnd
-                    reachEnd = null
-                    end?.invoke()
-                }
-                if (settled && goo == gooTarget) {
-                    dropRunning = false
-                    return
-                }
-                postOnAnimation(this)
-            }
-        }
-
-    private fun runDrop() {
-        if (dropRunning) return
-        dropRunning = true
-        dropFrameAt = SystemClock.uptimeMillis()
-        postOnAnimation(dropFrame)
-    }
-
-    /** Springs the circle to [target] pixels from the edge, or to the middle of the window. */
-    fun reachTo(
-        target: Float? = null,
-        onEnd: (() -> Unit)? = null,
-    ) {
-        reachCentred = target == null
-        reachTarget = target ?: 0f
-        reachEnd = onEnd
-        if (visibility != VISIBLE || !isAttachedToWindow) {
-            setReach(target)
-            return
-        }
-        runDrop()
-    }
-
-    /** Without the spring. */
-    fun setReach(value: Float?) {
-        reachCentred = value == null
-        reachTarget = value ?: 0f
-        reach = value ?: (width / 2f)
-        reachVelocity = 0f
-        invalidate()
-        val end = reachEnd
-        reachEnd = null
-        end?.invoke()
-    }
-
-    /** The neck: 1 joins the circle to the edge, 0 is none. */
-    fun gooTo(
-        target: Float,
-        instant: Boolean = false,
-    ) {
-        gooTarget = target
-        if (instant || visibility != VISIBLE || !isAttachedToWindow) {
-            goo = target
-            invalidate()
-        } else {
-            runDrop()
-        }
-    }
-
-    /** The drop between the edge of the window and the circle at [cx]; [radius] is the circle's. */
-    private fun drawGoo(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        alpha: Int,
-    ) {
-        val edge = if (stickSide > 0) width.toFloat() else 0f
-        val inward = if (stickSide > 0) -1f else 1f
-        val gap = abs(edge - cx)
-        val far = (gooReach - radius).coerceAtLeast(1f)
-        val stretch = ((gap - radius) / far).coerceIn(0f, 1f)
-        // Wide where it leaves the edge, thinner the further the circle is pulled.
-        val base = radius * (1f - 0.42f * stretch) * goo
-        val waist = radius * (0.88f - 0.62f * stretch) * goo
-        gooPath.rewind()
-        gooPath.moveTo(edge, cy - base)
-        gooPath.cubicTo(edge + inward * gap * 0.45f, cy - waist, cx - inward * gap * 0.5f, cy - radius, cx, cy - radius)
-        gooPath.lineTo(cx, cy + radius)
-        gooPath.cubicTo(cx - inward * gap * 0.5f, cy + radius, edge + inward * gap * 0.45f, cy + waist, edge, cy + base)
-        gooPath.close()
-        // The circle's gradient runs light to deep from left to right: the neck takes the near end.
-        gooPaint.color = if (stickSide > 0) 0xFF1B9BD0.toInt() else 0xFF4FC3E4.toInt()
-        gooPaint.alpha = alpha
-        canvas.drawPath(gooPath, gooPaint)
-    }
 
     private fun animateShape(
         to: Float,
@@ -422,10 +293,11 @@ class RecordingButton(
 
     private val strokePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = Glass.ICON
             style = Paint.Style.STROKE
             strokeWidth = 3f * density
             strokeCap = Paint.Cap.ROUND
+            setShadowLayer(3f * density, 0f, 0f, Glass.HALO)
         }
 
     init {
@@ -455,23 +327,11 @@ class RecordingButton(
         setMeasuredDimension(resolveSize(size, widthMeasureSpec), resolveSize(size, heightMeasureSpec))
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean = handleTouch(event, external = false)
-
-    /**
-     * A touch that landed on the edge handle and is passed on from there: the same gestures,
-     * measured in screen coordinates, without the "is the finger on the circle" check.
-     */
-    fun externalTouch(event: MotionEvent): Boolean = handleTouch(event, external = true)
-
-    private fun handleTouch(
-        event: MotionEvent,
-        external: Boolean,
-    ): Boolean {
+    override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!external &&
-                    hypot(event.x - width / 2f, event.y - height / 2f) >
-                    maxOf(circleRadius * shape + 8 * density, 26 * density) * sizeScale
+                if (hypot(event.x - width / 2f, event.y - height / 2f) >
+                    (circleRadius * shape + 2 * density) * sizeScale
                 ) {
                     return false
                 }
@@ -514,7 +374,7 @@ class RecordingButton(
                         }
                         if (!recordingForCurrentGesture) {
                             // Still waiting to become a recording: a move makes it a drag instead.
-                            if (holdPending && (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop)) {
+                            if (holdPending && (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop)) {
                                 startDrag(event)
                             }
                             return true
@@ -524,7 +384,7 @@ class RecordingButton(
                         // Only a quick move right after the touch moves the button; later the
                         // finger is sliding to the lock or toward "cancel".
                         if (event.eventTime - event.downTime <= DRAG_WINDOW_MS) {
-                            if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
+                            if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) {
                                 startDrag(event)
                             }
                             return true
@@ -587,10 +447,13 @@ class RecordingButton(
 
     private var holdPending = false
 
+    /** Shown on the settings page: it can be moved about, a press records nothing. */
+    var sampleOnly = false
+
     private val startHold =
         Runnable {
             holdPending = false
-            if (gesture != Gesture.HOLD || dragging || state != State.IDLE) return@Runnable
+            if (gesture != Gesture.HOLD || dragging || state != State.IDLE || sampleOnly) return@Runnable
             recordingForCurrentGesture = true
             setState(State.RECORDING)
             onRecordingStart?.invoke()
@@ -665,7 +528,7 @@ class RecordingButton(
 
             wasGesture == Gesture.TAP_HANDS_FREE -> {
                 onSwipe?.invoke(0f, 0f)
-                val moved = abs(event.rawX - downRawX) > touchSlop || abs(event.rawY - downRawY) > touchSlop
+                val moved = abs(event.rawX - downRawX) > dragSlop || abs(event.rawY - downRawY) > dragSlop
                 if (!cancelled && !moved && state == State.RECORDING) {
                     handsFree = false
                     setState(State.PROCESSING)
@@ -684,17 +547,13 @@ class RecordingButton(
         super.onSizeChanged(w, h, oldw, oldh)
         val c = w / 2f
         val r = circleRadius
-        // Turquoise blue: light cyan to deep blue.
-        idleShader =
-            LinearGradient(
-                c - r,
-                c - r,
-                c + r,
-                c + r,
-                intArrayOf(0xFF7FE3F0.toInt(), 0xFF1FA3D6.toInt(), 0xFF0B6FA8.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
+        // The drop: a faint blue deep inside, light caught at the top and the bottom.
+        dropTint.shader =
+            RadialGradient(c, c + r * 0.55f, r * 1.1f, intArrayOf(0x2A3D7CF7, 0x003D7CF7), null, Shader.TileMode.CLAMP)
+        dropHighlight.shader =
+            LinearGradient(0f, c - r, 0f, c - r * 0.35f, intArrayOf(0xF0FFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        dropGlint.shader =
+            RadialGradient(c, c + r * 0.86f, r * 0.42f, intArrayOf(0xC0FFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
         // A soft shadow under the circle, a little lower than its centre.
         shadowPaint.shader =
             RadialGradient(
@@ -718,41 +577,33 @@ class RecordingButton(
         val live = liveness
 
         canvas.save()
-        if (stickSide != 0) {
-            val cx = if (stickSide > 0) width - reach else reach
-            if (goo > 0f && reach > -r * k) drawGoo(canvas, cx, c, r * k, alpha)
-            canvas.translate(cx - c, 0f)
-        }
-        canvas.save()
         canvas.scale(k, k, c, c)
         val t = (SystemClock.uptimeMillis() - animationStart).toFloat()
 
         if (state == State.RECORDING) {
-            // Glow that follows the voice, on the same dB scale as the pill. The button stays blue.
+            // Glow that follows the voice, on the same dB scale as the pill.
             val raw = level()
             val loud = raw.coerceIn(0f, 1f)
             smoothLevel += (loud - smoothLevel) * 0.3f
             effectPaint.style = Paint.Style.FILL
-            effectPaint.color = ((0x38 * live).toInt() shl 24) or 0x1FA3D6
+            // On glass: a faint clear swell and rings of glass spreading out, like on water.
+            effectPaint.color = ((0x30 * live).toInt() shl 24) or 0xFFFFFF
             canvas.drawCircle(c, c, r * (1.08f + 0.3f * smoothLevel), effectPaint)
-
-            // Two halos spreading out from the button, brighter while speaking.
-            effectPaint.style = Paint.Style.STROKE
-            effectPaint.strokeWidth = 4f * density
             for (i in 0..1) {
                 val p = ((t / RING_PERIOD_MS) + i * 0.5f) % 1f
-                val strength = 0.2f + 0.6f * smoothLevel
-                effectPaint.color = ((strength * (1f - p) * live * 255).toInt() shl 24) or 0x1FA3D6
-                canvas.drawCircle(c, c, r * (1f + 0.34f * p), effectPaint)
+                val strength = (0.35f + 0.65f * smoothLevel) * (1f - p) * live
+                val rr = r * (1f + 0.34f * p)
+                effectPaint.style = Paint.Style.STROKE
+                effectPaint.strokeWidth = 4f * density
+                effectPaint.color = ((strength * 0xE0).toInt() shl 24) or 0xFFFFFF
+                canvas.drawCircle(c, c, rr, effectPaint)
+                effectPaint.strokeWidth = 1.2f * density
+                effectPaint.color = ((strength * 0x50).toInt() shl 24) or 0x2F6BE8
+                canvas.drawCircle(c, c, rr + 2.6f * density, effectPaint)
             }
         }
 
-        // A drop joined to the edge casts no shadow of its own.
-        shadowPaint.alpha = if (stickSide != 0) (alpha * (1f - goo)).toInt() else alpha
-        canvas.drawCircle(c, c + 5 * density, r * 1.28f, shadowPaint)
-        paint.shader = idleShader
-        paint.alpha = alpha
-        canvas.drawCircle(c, c, r, paint)
+        drawDrop(canvas, c, r, k, alpha)
 
         when (state) {
             State.RECORDING ->
@@ -787,7 +638,35 @@ class RecordingButton(
                 timePaint,
             )
         }
-        canvas.restore()
+    }
+
+    /** The clear drop at rest; sizes in dp are divided by [k], the canvas is scaled by it. */
+    private fun drawDrop(
+        canvas: Canvas,
+        c: Float,
+        r: Float,
+        k: Float,
+        alpha: Int,
+    ) {
+        val dp = density / k
+        shadowPaint.alpha = alpha / 5
+        canvas.drawCircle(c, c + 3 * dp, r * 1.12f, shadowPaint)
+        dropFill.alpha = (Glass.opacity * alpha).toInt()
+        canvas.drawCircle(c, c, r, dropFill)
+        dropTint.alpha = alpha
+        canvas.drawCircle(c, c, r, dropTint)
+        dropHighlight.alpha = alpha
+        ovalRect.set(c - r * 0.56f, c - r + 2.5f * dp, c + r * 0.56f, c - r * 0.38f)
+        canvas.drawOval(ovalRect, dropHighlight)
+        dropGlint.alpha = alpha
+        ovalRect.set(c - r * 0.42f, c + r * 0.72f, c + r * 0.42f, c + r - 1.5f * dp)
+        canvas.drawOval(ovalRect, dropGlint)
+        dropEdge.strokeWidth = 1f * dp
+        dropEdge.alpha = 0x2E * alpha / 255
+        canvas.drawCircle(c, c, r - 0.5f * dp, dropEdge)
+        dropRim.strokeWidth = 1.3f * dp
+        dropRim.alpha = 0xC8 * alpha / 255
+        canvas.drawCircle(c, c, r - 1.4f * dp, dropRim)
     }
 
     /** Hands-free: a tap on the button now ends the recording and inserts the text. */
@@ -908,16 +787,6 @@ class RecordingButton(
 
                 onEnd?.invoke()
             }.start()
-    }
-
-    /** Gone at once: the button has already slid behind the screen edge. */
-    fun hideNow() {
-        animate().cancel()
-        hiding = false
-        visibility = GONE
-        alpha = 0f
-        scaleX = 0.9f
-        scaleY = 0.9f
     }
 
     private fun drawMicrophone(

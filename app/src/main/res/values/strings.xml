@@ -18,7 +18,11 @@
     <string name="service_enabled">Включены</string>
     <string name="service_disabled">Выключены, нажмите, чтобы включить</string>
 
-    <string name="model_name">Модель GigaAM v3</string>
+    <string name="model_name">Модель GigaAM v4</string>
+    <string name="model_name_old">Модель GigaAM v3</string>
+    <string name="model_new_title">Появилась новая модель распознавания</string>
+    <string name="model_new_text">GigaAM v4 понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины.\n\nСкачается 164 МБ, лучше по Wi-Fi. Пока она качается, Писарь работает как раньше.</string>
+    <string name="model_old_hint">Установлена, 225 МБ. Новая модель ждёт на главном экране</string>
     <string name="downloading_model">Загрузка модели: %1$d%%</string>
     <string name="download_error">Ошибка загрузки: %1$s</string>
     <string name="model_verification_failed">Модель скачана, но проверка установки не пройдена</string>
@@ -59,7 +63,7 @@
     <string name="setup_oem_next">Уже сделал, дальше</string>
     <string name="setup_oem_hint">Это делает только телефон, приложение не может включить такие разрешения само. Если кнопка не открывает нужный экран, найдите его вручную в настройках телефона.</string>
     <string name="setup_model_title">Скачайте модель распознавания</string>
-    <string name="setup_model_text">GigaAM, 225 МБ. Скачивается один раз, потом Писарь работает без интернета. Лучше по Wi-Fi.</string>
+    <string name="setup_model_text">GigaAM, 164 МБ. Скачивается один раз, потом Писарь работает без интернета. Лучше по Wi-Fi.</string>
     <string name="setup_model_button">Скачать</string>
     <string name="setup_model_retry">Попробовать ещё раз</string>
     <string name="ready_title">Попробуйте здесь</string>
@@ -101,7 +105,7 @@
     <string name="lower_tidy">Причёсанный</string>
     <string name="lower_short">Сокращённый</string>
     <string name="lower_translate">Переведённый</string>
-    <string name="lower_text_note">Плавающая кнопка ставит текст так же. Нажмите на название, чтобы прочитать или изменить инструкцию.</string>
+    <string name="lower_text_note">Нажмите на название, чтобы прочитать или изменить инструкцию.</string>
     <string name="lower_tap_title">Короткое нажатие после диктовки</string>
     <string name="upper_title">Что делает верхняя кнопка</string>
     <string name="upper_record">Тоже диктует</string>
@@ -127,13 +131,11 @@
     <string name="simple_syntax">Упрощать синтаксис</string>
     <string name="simple_syntax_hint">Если надиктовано одно предложение, вставлять его со строчной буквы и без точки в конце, как реплику в переписке</string>
     <string name="settings_enabled">Включено</string>
-    <string name="settings_button_summary">Размер, жесты, язычок у края</string>
+    <string name="settings_button_summary">Размер, прозрачность, жесты</string>
     <string name="settings_keys_summary">Какая кнопка пишет, какая правит</string>
     <string name="settings_text">Текст</string>
     <string name="settings_text_summary">Точка, заглавная, «э-э», куда вставлять</string>
     <string name="settings_about_summary">Язык, сайт, модель распознавания</string>
-    <string name="fab_edge_handle">Прятать кнопку в край</string>
-    <string name="fab_edge_handle_hint">У края остаётся узкая полоска. Зажмите её и говорите</string>
     <string name="fab_gestures">Жесты кнопки</string>
     <string name="fab_gestures_hint">Вверх к замку: запись без рук. В сторону: отмена</string>
 
@@ -143,7 +145,7 @@
 
     <string name="section_permissions">Разрешения</string>
     <string name="section_recognition">Распознавание</string>
-    <string name="model_installed_hint">Установлена, 225 МБ. Работает без интернета</string>
+    <string name="model_installed_hint">Установлена, 253 МБ. Работает без интернета</string>
 
     <string name="section_about">О приложении</string>
     <string name="about_site">Сайт</string>
@@ -162,6 +164,8 @@
     <string name="no_final_period_hint">Диктовка вставляется без последней точки, сколько бы в ней ни было предложений. Вопросительный и восклицательный знаки остаются</string>
     <string name="drop_hesitations">Убирать «э-э» и «м-м»</string>
     <string name="drop_hesitations_hint">Вырезает из диктовки звуки-запинки: «э-э», «а-а», «м-м». Работает на самом телефоне, без интернета</string>
+    <string name="brain_translate_short">Перевод коротким сообщением</string>
+    <string name="brain_translate_short_hint">Долгую речь Мозг сжимает до сути и пишет на другом языке одно-два предложения. Диктовка короче 12 слов переводится целиком</string>
     <string name="brain_skip_short">Короткие без правки</string>
     <string name="brain_skip_short_hint">Диктовка короче 12 слов вставляется сразу и никуда не отправляется. Команды после слова «Писарь» выполняются всегда</string>
     <string name="brain_swapped_original">Как сказали</string>
@@ -206,6 +210,8 @@
 
     <string name="back">Назад</string>
     <string name="brain_row_none">Выключен. Нужен ключ DeepSeek, OpenAI или другого сервиса</string>
+    <string name="brain_row_model">%1$s, %2$s</string>
+    <string name="brain_row_paused">Выключен. Ключ и настройки сохранены</string>
     <string name="brain_row_on">Включён. %1$s, %2$s</string>
     <string name="brain_row_off">Выключен. Ключ %1$s сохранён</string>
     <string name="brain_services">Сервисы</string>
@@ -272,6 +278,9 @@
     <string name="copy_text">Скопировать</string>
     <string name="fab_size">Размер кнопки</string>
     <string name="fab_size_smaller">меньше</string>
+    <string name="fab_opacity">Прозрачность</string>
+    <string name="fab_opacity_clear">прозрачнее</string>
+    <string name="fab_opacity_dense">плотнее</string>
     <string name="fab_size_bigger">больше</string>
     <string name="fab_hidden_apps">Не показывать в приложениях</string>
     <string name="fab_hidden_none">Показывается везде</string>
@@ -283,4 +292,50 @@
     <string name="disclosure_text">Службу специальных возможностей Писарь использует, чтобы:\n\n• показывать кнопку микрофона, когда открыто поле ввода;\n• узнавать, что вы зажали громкость вниз в поле ввода;\n• вставлять надиктованный текст туда, где стоит курсор.\n\nДля этого Писарь видит, какое поле ввода сейчас открыто и что в нём написано. Он ничего из этого не сохраняет и никуда не отправляет. Речь распознаётся прямо на телефоне. Только если вы сами включите облачный Мозг, надиктованный текст уходит на выбранный вами сервис; в полях паролей Мозг не работает.</string>
     <string name="disclosure_agree">Согласен</string>
     <string name="disclosure_decline">Не сейчас</string>
+    <string name="brain_about">Контекст</string>
+    <string name="brain_about_empty">Расскажите о себе, чтобы Писарь понимал ваши слова</string>
+    <string name="brain_about_text">Расскажите о себе голосом или текстом: чем вы занимаетесь, какие у вас рабочие слова, как зовут людей, о которых вы часто говорите. Сюда же записывайте ошибки, которые замечаете: что вы сказали, что получилось и как надо. Чтобы надиктовать, коснитесь поля и говорите как обычно: здесь Писарь запишет ваши слова как есть.</string>
+    <string name="brain_about_example">Я бухгалтер, пишу коллегам и клиентам.\n«Первичка» это первичные документы, «закрытие» это закрытие месяца.\nНачальника зовут Роб, не Боб и не Роп.\nКогда я говорю «акт сверки», а получается «акт с верки», пиши «акт сверки».</string>
+    <string name="brain_about_privacy">Контекст работает, когда включён Мозг. Этот текст хранится в настройках Писаря и уходит в выбранный сервис вместе с каждой диктовкой, которую правит Мозг. Не пишите сюда того, что не хотите туда отправлять.</string>
+    <string name="brain_about_clear">Стереть</string>
+    <string name="brain_about_why">Зачем это нужно. У многих слов несколько значений, и без подсказки Мозг берёт самое обычное. Зная, кто вы, он поймёт ваши слова правильно, напишет имена без ошибок и подберёт точные слова при переводе на другой язык.</string>
+    <string name="brain_about_example_title">Пример</string>
+    <string name="take_choice_send">Отправить</string>
+    <string name="take_choices">Кнопки после диктовки</string>
+    <string name="take_choices_hint">Текст встаёт в поле, рядом с кнопкой появляются «Отправить», «Причесать», «Сократить», «Перевести». Их можно нажимать одну за другой: «Сократить» после «Перевести» сократит перевод. Через 10 секунд без нажатий они исчезают</string>
+    <string name="take_choices_section">Какие кнопки показывать</string>
+    <string name="take_choices_brain_note">«Причесать», «Сократить», «Перевести» и свои кнопки работают через Мозг. Без Мозга останется только «Отправить»</string>
+    <string name="brain_meant_title">Вы это имели в виду?</string>
+    <string name="brain_meant_yes">Да, сохранить</string>
+    <string name="brain_meant_edit">Поправить</string>
+    <string name="brain_meant_keep">Оставить как было</string>
+    <string name="brain_meant_checking">Мозг читает…</string>
+    <string name="brain_meant_failed">Мозг не ответил, сохранено как написали</string>
+    <string name="take_choice_undo">Отменить</string>
+    <string name="take_custom_page_text">Кнопка появится в столбике после диктовки. Нажмёте её, и Мозг сделает с текстом то, что вы здесь напишете. При сохранении Мозг предложит свою формулировку.</string>
+    <string name="take_custom_examples_title">Примеры</string>
+    <string name="take_custom_examples">«Другу»: перепиши как для близкого друга, на ты, можно сленг\n«Китайский»: переведи на китайский\n«Начальнику»: перепиши вежливо и по-деловому, без эмоций</string>
+    <string name="settings_row_off">Выключена</string>
+    <string name="key_off_summary">Выключена. Работает как обычная громкость</string>
+    <string name="key_action">Своё действие</string>
+    <string name="key_action_empty">Нажмите на название и напишите, что делать с текстом</string>
+    <string name="key_action_page_lower">Нижняя кнопка будет сразу ставить в поле текст, переделанный Мозгом так, как вы здесь напишете. При сохранении Мозг предложит свою формулировку.</string>
+    <string name="key_action_page_upper">Коротко нажмите верхнюю после диктовки, и Мозг сделает с текстом то, что вы здесь напишете. Ещё одно нажатие вернёт как было. При сохранении Мозг предложит свою формулировку.</string>
+    <string name="key_action_page_fab">Плавающая кнопка будет сразу ставить в поле текст, переделанный Мозгом так, как вы здесь напишете. При сохранении Мозг предложит свою формулировку.</string>
+    <string name="key_action_examples">Перепиши как для близкого друга, на ты, можно сленг\nПереведи на китайский\nПерепиши вежливо и по-деловому, без эмоций</string>
+    <string name="lower_sum_custom">Диктует. Текст со своим действием</string>
+    <string name="upper_sum_custom">Делает своё действие с текстом после диктовки</string>
+    <string name="take_custom_section">Свои кнопки</string>
+    <string name="take_custom_note">Мозг сделает с текстом то, что вы напишете. Например: «Перепиши как другу, можно сленг» или «Переведи на китайский». До трёх кнопок</string>
+    <string name="take_custom_add">Добавить свою кнопку</string>
+    <string name="take_custom_title">Своя кнопка</string>
+    <string name="take_custom_name">Название на кнопке</string>
+    <string name="take_custom_name_example">Другу</string>
+    <string name="take_custom_instruction">Что сделать с текстом</string>
+    <string name="take_custom_instruction_example">Перепиши как для близкого друга, можно сленг</string>
+    <string name="take_custom_save">Сохранить</string>
+    <string name="take_custom_delete">Удалить</string>
+    <string name="take_choice_prompt_standard">Инструкция Мозга: стандартная</string>
+    <string name="take_choice_prompt_own">Инструкция Мозга: своя</string>
+    <string name="take_choice_translate_into">Язык: %1$s</string>
 </resources>

@@ -41,8 +41,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
 import ru.gigapisar.BuildConfig
 import ru.gigapisar.R
+import ru.gigapisar.brain.Brain
 import ru.gigapisar.settings.AppLanguage
 import ru.gigapisar.settings.InsertionMode
+import ru.gigapisar.settings.SettingsRepository
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import ru.gigapisar.update.Updates
 
 private const val SITE_URL = "https://gigapisar.github.io"
@@ -57,14 +62,15 @@ internal fun SettingsList(
     volumeKeyEnabled: Boolean,
     lowerSummary: String = "",
     upperSummary: String = "",
+    fabSummary: String = "",
     vibrationEnabled: Boolean,
     noClipboard: Boolean = false,
     simpleSyntax: Boolean = false,
     dropHesitations: Boolean = true,
     noFinalPeriod: Boolean = false,
     fabScale: Float = 1f,
+    fabOpacity: Float = SettingsRepository.FAB_OPACITY_DEFAULT,
     fabGestures: Boolean = true,
-    fabEdgeHandle: Boolean = false,
     hiddenAppNames: List<String> = emptyList(),
     microphoneGranted: Boolean,
     accessibilityEnabled: Boolean,
@@ -77,12 +83,13 @@ internal fun SettingsList(
     onDropHesitations: (Boolean) -> Unit = {},
     onNoFinalPeriod: (Boolean) -> Unit = {},
     onFabScale: (Float) -> Unit = {},
+    onFabOpacity: (Float) -> Unit = {},
     onFabGestures: (Boolean) -> Unit = {},
-    onFabEdgeHandle: (Boolean) -> Unit = {},
     onOpenHiddenApps: () -> Unit = {},
     onRequestMicrophone: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     brainSection: @Composable () -> Unit = {},
+    contextSection: @Composable () -> Unit = {},
     onLanguageChanged: () -> Unit = {},
     page: SettingsPage = SettingsPage.MAIN,
     onOpen: (SettingsPage) -> Unit = {},
@@ -120,22 +127,21 @@ internal fun SettingsList(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Group {
+                    // Headings that open their pages: the switches are inside, one tap fewer here.
                     row {
-                        SwitchAndOpenRow(
-                            title = R.string.floating_button,
-                            subtitle = R.string.settings_button_summary,
-                            checked = virtualButtonVisible,
-                            onChange = onVirtualButton,
-                            onOpen = { onOpen(SettingsPage.BUTTON) },
+                        OneRow(
+                            title = stringResource(R.string.floating_button),
+                            subtitle = stringResource(if (virtualButtonVisible) R.string.settings_button_summary else R.string.settings_row_off),
+                            modifier = Modifier.clickable { onOpen(SettingsPage.BUTTON) },
+                            trailing = { OneChevron() },
                         )
                     }
                     row {
-                        SwitchAndOpenRow(
-                            title = R.string.volume_key,
-                            subtitle = R.string.settings_keys_summary,
-                            checked = volumeKeyEnabled,
-                            onChange = onVolumeKey,
-                            onOpen = { onOpen(SettingsPage.KEYS) },
+                        OneRow(
+                            title = stringResource(R.string.volume_key),
+                            subtitle = stringResource(if (volumeKeyEnabled) R.string.settings_keys_summary else R.string.settings_row_off),
+                            modifier = Modifier.clickable { onOpen(SettingsPage.KEYS) },
+                            trailing = { OneChevron() },
                         )
                     }
                 }
@@ -150,6 +156,7 @@ internal fun SettingsList(
                         )
                     }
                     row { brainSection() }
+                    row { contextSection() }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Group { switch(R.string.vibration, R.string.vibration_hint, vibrationEnabled, onVibration) }
@@ -167,6 +174,7 @@ internal fun SettingsList(
             }
 
             SettingsPage.BUTTON -> {
+                FabPageSample()
                 Group {
                     switch(
                         R.string.settings_enabled,
@@ -182,59 +190,48 @@ internal fun SettingsList(
                 if (virtualButtonVisible) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Group {
-                        switch(R.string.fab_edge_handle, R.string.fab_edge_handle_hint, fabEdgeHandle, onFabEdgeHandle)
                         switch(R.string.fab_gestures, R.string.fab_gestures_hint, fabGestures, onFabGestures)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Group { row { FabSizeRow(scale = fabScale, onScale = onFabScale) } }
+                    Group {
+                        row { FabSizeRow(scale = fabScale, onScale = onFabScale) }
+                        row { FabOpacityRow(opacity = fabOpacity, onOpacity = onFabOpacity) }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Group { row { FabHiddenAppsRow(names = hiddenAppNames, onOpen = onOpenHiddenApps) } }
                     Spacer(modifier = Modifier.height(8.dp))
-                    // The button puts the text in the way volume down does: the same page.
+                    // The button's own choice of what goes in, apart from volume down's.
                     Group {
                         row {
                             OneRow(
                                 title = stringResource(R.string.take_text_title),
-                                subtitle = lowerSummary,
-                                modifier = Modifier.clickable { onOpen(SettingsPage.KEY_DOWN) },
+                                subtitle = fabSummary,
+                                modifier = Modifier.clickable { onOpen(SettingsPage.FAB_TEXT) },
                                 trailing = { OneChevron() },
                             )
                         }
                     }
+                    // The buttons after a dictation work on the text in the field.
+                    if (insertionMode == InsertionMode.TEXT_FIELD) TakeChoicesGroups()
                 }
             }
 
             SettingsPage.KEYS -> {
-                Group { switch(R.string.settings_enabled, R.string.volume_key_hint, volumeKeyEnabled, onVolumeKey) }
-                if (volumeKeyEnabled) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    // Each key has its own page: what it does is set up there, in one place.
+                // Each key has its own switch and page; the switch of both is on the main list.
+                run {
                     Group(note = stringResource(R.string.volume_key_note)) {
-                        row {
-                            OneRow(
-                                title = stringResource(R.string.key_down_title),
-                                subtitle = lowerSummary,
-                                modifier = Modifier.clickable { onOpen(SettingsPage.KEY_DOWN) },
-                                trailing = { OneChevron() },
-                            )
-                        }
+                        // In the order the keys sit on the phone: volume up above volume down.
                         // Without a field to put the text in, volume up has nothing to work on.
                         if (insertionMode == InsertionMode.TEXT_FIELD) {
-                            row {
-                                OneRow(
-                                    title = stringResource(R.string.key_up_title),
-                                    subtitle = upperSummary,
-                                    modifier = Modifier.clickable { onOpen(SettingsPage.KEY_UP) },
-                                    trailing = { OneChevron() },
-                                )
-                            }
+                            row { VolumeKeyRow(lower = false, summary = upperSummary) { onOpen(SettingsPage.KEY_UP) } }
                         }
+                        row { VolumeKeyRow(lower = true, summary = lowerSummary) { onOpen(SettingsPage.KEY_DOWN) } }
                     }
                 }
             }
 
             // Drawn by the main screen: they need the Brain settings, not this list's switches.
-            SettingsPage.KEY_DOWN, SettingsPage.KEY_UP -> Unit
+            SettingsPage.KEY_DOWN, SettingsPage.KEY_UP, SettingsPage.FAB_TEXT -> Unit
 
             SettingsPage.TEXT -> {
                 Group {
@@ -279,9 +276,10 @@ internal fun SettingsList(
                 SectionTitle(R.string.section_recognition)
                 Group {
                     row {
+                        val newModel = remember { ru.gigapisar.model.ModelManager(context) }.isNewInstalled()
                         OneRow(
-                            title = stringResource(R.string.model_name),
-                            subtitle = stringResource(R.string.model_installed_hint),
+                            title = stringResource(if (newModel) R.string.model_name else R.string.model_name_old),
+                            subtitle = stringResource(if (newModel) R.string.model_installed_hint else R.string.model_old_hint),
                         )
                     }
                 }
@@ -293,7 +291,7 @@ internal fun SettingsList(
 }
 
 /** The pages of the settings: the short main list and what its rows open. */
-internal enum class SettingsPage { MAIN, BUTTON, KEYS, KEY_DOWN, KEY_UP, TEXT, ABOUT }
+internal enum class SettingsPage { MAIN, BUTTON, KEYS, KEY_DOWN, KEY_UP, FAB_TEXT, TEXT, ABOUT }
 
 /**
  * A row that does two things, as Wi-Fi does in the phone's settings: a tap on the switch turns
@@ -306,6 +304,26 @@ internal fun SwitchAndOpenRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
     onOpen: () -> Unit,
+) = SwitchAndOpenRow(title, stringResource(subtitle), checked, onChange, onOpen)
+
+@Composable
+internal fun SwitchAndOpenRow(
+    title: Int,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+    subtitleColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+) = SwitchAndOpenRow(stringResource(title), subtitle, checked, onChange, onOpen, subtitleColor)
+
+@Composable
+internal fun SwitchAndOpenRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+    subtitleColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
 ) {
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
         // The text opens the page, and the chevron says so: without them
@@ -320,16 +338,16 @@ internal fun SwitchAndOpenRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(title),
+                    text = title,
                     fontSize = 17.sp,
                     lineHeight = 22.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = stringResource(subtitle),
+                    text = subtitle,
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (subtitleColor == androidx.compose.ui.graphics.Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else subtitleColor,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -363,8 +381,7 @@ private class Rows {
         OneRow(
             title = stringResource(title),
             subtitle = stringResource(subtitle),
-            modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-            trailing = { OneSwitch(checked) },
+            trailing = { OneSwitchTarget(checked, onChange = onChange) },
         )
     }
 
@@ -501,3 +518,117 @@ private fun LanguageRow(onChanged: () -> Unit) {
         )
     }
 }
+
+/**
+ * "Buttons after a dictation": the main switch and, when it is on, one switch for each
+ * button. Kept here and stored at once: nothing else on the page depends on them.
+ */
+@Composable
+private fun TakeChoicesGroups() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val choices by SettingsRepository.takeChoices(context).collectAsState(initial = null)
+    // Until picked here, the column translates into the language of the volume-down key.
+    val brainNow = SettingsRepository.brain(context).collectAsState(initial = null).value
+    val brainLanguage = brainNow?.lowerLanguage
+    val prompts = brainNow?.prompts
+    var pickingLanguage by remember { mutableStateOf(false) }
+    val now = choices ?: return
+    fun save(next: SettingsRepository.TakeChoices) {
+        scope.launch { SettingsRepository.setTakeChoices(context, next) }
+    }
+    // No switch for the whole column: it shows when any of its buttons is on. Whoever never
+    // turned the column on sees every button off; turning one on turns on only that one.
+    val all = now.enabled
+    fun turn(
+        on: Boolean,
+        change: (SettingsRepository.TakeChoices) -> SettingsRepository.TakeChoices,
+    ) {
+        val base =
+            if (all || !on) {
+                now
+            } else {
+                now.copy(send = false, tidy = false, shorten = false, translate = false, custom = now.custom.map { it.copy(enabled = false) })
+            }
+        save(change(base).copy(enabled = true))
+    }
+    SectionTitle(R.string.take_choices)
+    Group(note = stringResource(R.string.take_choices_hint) + "\n\n" + stringResource(R.string.take_choices_brain_note)) {
+        fun choice(
+            title: Int,
+            subtitle: Int?,
+            checked: Boolean,
+            onChange: (Boolean) -> Unit,
+        ) = row {
+            OneRow(
+                title = stringResource(title),
+                subtitle = subtitle?.let { stringResource(it) },
+                trailing = { OneSwitchTarget(checked, onChange = onChange) },
+            )
+        }
+        choice(R.string.take_choice_send, null, all && now.send) { on -> turn(on) { it.copy(send = on) } }
+        // A tap on the name opens the Brain's instruction for the button, to read and to change.
+        fun withPrompt(
+            title: Int,
+            kind: Brain.Kind,
+            checked: Boolean,
+            onChange: (Boolean) -> Unit,
+        ) = row {
+            SwitchAndOpenRow(
+                title = title,
+                subtitle = stringResource(if (prompts?.of(kind) != null) R.string.take_choice_prompt_own else R.string.take_choice_prompt_standard),
+                checked = checked,
+                onChange = onChange,
+                onOpen = { PromptEditing.kind = kind },
+            )
+        }
+        withPrompt(R.string.brain_style_tidy, Brain.Kind.TIDY, all && now.tidy) { on -> turn(on) { it.copy(tidy = on) } }
+        withPrompt(R.string.brain_style_short, Brain.Kind.SHORTEN, all && now.shorten) { on -> turn(on) { it.copy(shorten = on) } }
+        // Its language is picked right here: a tap on the name opens the list.
+        row {
+            SwitchAndOpenRow(
+                title = R.string.brain_style_translate,
+                subtitle = stringResource(R.string.take_choice_translate_into, languageName(now.language ?: brainLanguage ?: "")),
+                checked = all && now.translate,
+                onChange = { on -> turn(on) { it.copy(translate = on) } },
+                onOpen = { pickingLanguage = true },
+                subtitleColor = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    if (pickingLanguage) {
+        TranslateLanguageDialog(
+            language = now.language ?: brainLanguage ?: "",
+            onChange = { save(now.copy(language = it)) },
+            onDismiss = { pickingLanguage = false },
+        )
+    }
+
+    // Buttons of one's own: a name and what the Brain does with the text, each on its own page.
+    SectionTitle(R.string.take_custom_section)
+    Group(note = stringResource(R.string.take_custom_note)) {
+        now.custom.forEachIndexed { index, custom ->
+            row {
+                SwitchAndOpenRow(
+                    title = custom.name,
+                    subtitle = if (custom.instruction.length > 80) custom.instruction.take(80).trimEnd() + "…" else custom.instruction,
+                    checked = all && custom.enabled,
+                    onChange = { on ->
+                        turn(on) { base -> base.copy(custom = base.custom.mapIndexed { i, c -> if (i == index) c.copy(enabled = on) else c }) }
+                    },
+                    onOpen = { CustomChoiceEditing.index = index },
+                )
+            }
+        }
+        if (now.custom.size < SettingsRepository.CUSTOM_CHOICES_MAX) {
+            row {
+                OneRow(
+                    title = stringResource(R.string.take_custom_add),
+                    modifier = Modifier.clickable { CustomChoiceEditing.index = -1 },
+                    trailing = { OneChevron() },
+                )
+            }
+        }
+    }
+}
+

@@ -41,7 +41,7 @@ object ModelDownload {
                 _state.value =
                     try {
                         manager.download { value -> _state.value = State.Running(value) }
-                        if (!manager.isInstalled()) {
+                        if (!manager.isNewInstalled()) {
                             State.Failed(app.getString(R.string.model_verification_failed))
                         } else {
                             State.Done

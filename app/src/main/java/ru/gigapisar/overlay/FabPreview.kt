@@ -9,4 +9,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 object FabPreview {
     val scale = MutableStateFlow<Float?>(null)
+
+    /** The settings page of the floating button is on screen: the button stays out to try. */
+    val onPage = MutableStateFlow(false)
+
+    /** The same for the density of the glass. */
+    val opacity = MutableStateFlow<Float?>(null)
 }

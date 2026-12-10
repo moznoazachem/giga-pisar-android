@@ -56,13 +56,13 @@ fun MainScreen(activity: ComponentActivity) {
     var editingPrompt by remember { mutableStateOf<Brain.Kind?>(null) }
     var vibrationEnabled by remember { mutableStateOf(true) }
     var fabGestures by remember { mutableStateOf(true) }
-    var fabEdgeHandle by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.MAIN) }
     var noClipboard by remember { mutableStateOf(false) }
     var simpleSyntax by remember { mutableStateOf(false) }
     var dropHesitations by remember { mutableStateOf(true) }
     var noFinalPeriod by remember { mutableStateOf(false) }
     var fabScale by remember { mutableStateOf(1f) }
+    var fabOpacity by remember { mutableStateOf(SettingsRepository.FAB_OPACITY_DEFAULT) }
     var fabHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
     var brain by remember { mutableStateOf(SettingsRepository.BrainSettings()) }
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
@@ -108,9 +108,6 @@ fun MainScreen(activity: ComponentActivity) {
         SettingsRepository.fabGestures(context).collect { fabGestures = it }
     }
     LaunchedEffect(context) {
-        SettingsRepository.fabEdgeHandle(context).collect { fabEdgeHandle = it }
-    }
-    LaunchedEffect(context) {
         SettingsRepository.noClipboard(context).collect { noClipboard = it }
     }
     LaunchedEffect(context) {
@@ -127,6 +124,9 @@ fun MainScreen(activity: ComponentActivity) {
     }
     LaunchedEffect(context) {
         SettingsRepository.fabScale(context).collect { fabScale = it }
+    }
+    LaunchedEffect(Unit) {
+        SettingsRepository.fabOpacity(context).collect { fabOpacity = it }
     }
     LaunchedEffect(context) {
         SettingsRepository.fabHiddenApps(context).collect { fabHidden = it }
@@ -159,11 +159,28 @@ fun MainScreen(activity: ComponentActivity) {
                 BrainScreen(
                     brain = brain,
                     onBack = { page = Page.MAIN },
+                    onOpenContext = { page = Page.CONTEXT },
                     onOpenKeys = {
                         settingsPage = SettingsPage.KEYS
                         page = Page.MAIN
                     },
                 )
+                return@Surface
+            }
+            KeyActionEditing.of?.let { of ->
+                KeyActionEditor(of = of, onClose = { KeyActionEditing.of = null })
+                return@Surface
+            }
+            PromptEditing.kind?.let { kind ->
+                BrainPromptEditor(kind = kind, custom = brain.prompts.of(kind), onClose = { PromptEditing.kind = null })
+                return@Surface
+            }
+            CustomChoiceEditing.index?.let { index ->
+                CustomChoiceEditor(index = index, onClose = { CustomChoiceEditing.index = null })
+                return@Surface
+            }
+            if (page == Page.CONTEXT) {
+                BrainAboutEditor(about = brain.prompts.about, onClose = { page = Page.BRAIN })
                 return@Surface
             }
             if (page == Page.HIDDEN_APPS) {
@@ -193,6 +210,18 @@ fun MainScreen(activity: ComponentActivity) {
                             onOpenBrain = { page = Page.BRAIN },
                         )
 
+                    SettingsPage.FAB_TEXT ->
+                        LowerKeyPage(
+                            brain = brain,
+                            fab = true,
+                            sendKey = sendKey,
+                            textField = textField,
+                            keyEnabled = volumeKeyEnabled,
+                            onSendKey = {},
+                            onEditPrompt = { editingPrompt = it },
+                            onOpenBrain = { page = Page.BRAIN },
+                        )
+
                     SettingsPage.KEY_UP ->
                         UpperKeyPage(brain = brain, onEditPrompt = { editingPrompt = it }, onOpenBrain = { page = Page.BRAIN })
 
@@ -210,6 +239,7 @@ fun MainScreen(activity: ComponentActivity) {
                     onVolumeKey = { scope.launch { SettingsRepository.setVolumeKeyEnabled(context, it) } },
                     lowerSummary = lowerKeySummary(brain, brainConnected, sendKey && textField && volumeKeyEnabled),
                     upperSummary = upperKeySummary(brain, brainConnected),
+                    fabSummary = lowerKeySummary(brain.forFab(), brainConnected, false),
                     onVibration = { scope.launch { SettingsRepository.setVibrationEnabled(context, it) } },
                     noClipboard = noClipboard,
                     onNoClipboard = { scope.launch { SettingsRepository.setNoClipboard(context, it) } },
@@ -221,10 +251,10 @@ fun MainScreen(activity: ComponentActivity) {
                     onNoFinalPeriod = { scope.launch { SettingsRepository.setNoFinalPeriod(context, it) } },
                     fabScale = fabScale,
                     onFabScale = { scope.launch { SettingsRepository.setFabScale(context, it) } },
+                    fabOpacity = fabOpacity,
+                    onFabOpacity = { scope.launch { SettingsRepository.setFabOpacity(context, it) } },
                     fabGestures = fabGestures,
                     onFabGestures = { scope.launch { SettingsRepository.setFabGestures(context, it) } },
-                    fabEdgeHandle = fabEdgeHandle,
-                    onFabEdgeHandle = { scope.launch { SettingsRepository.setFabEdgeHandle(context, it) } },
                     hiddenAppNames = hiddenAppNames,
                     onOpenHiddenApps = { page = Page.HIDDEN_APPS },
                     onRequestMicrophone = requestMicrophone,
@@ -241,7 +271,14 @@ fun MainScreen(activity: ComponentActivity) {
             if (settingsPage != SettingsPage.MAIN) {
                 // A page opened from the short list: its name, a way back, and its rows.
                 val isKeyPage = settingsPage == SettingsPage.KEY_DOWN || settingsPage == SettingsPage.KEY_UP
-                val goBack = { settingsPage = if (isKeyPage) keyPageFrom else SettingsPage.MAIN }
+                val goBack = {
+                    settingsPage =
+                        when {
+                            settingsPage == SettingsPage.FAB_TEXT -> SettingsPage.BUTTON
+                            isKeyPage -> keyPageFrom
+                            else -> SettingsPage.MAIN
+                        }
+                }
                 BackHandler(onBack = goBack)
                 Column(
                     modifier =
@@ -267,6 +304,7 @@ fun MainScreen(activity: ComponentActivity) {
                                     SettingsPage.KEY_DOWN ->
                                         if (keyPageFrom == SettingsPage.BUTTON) R.string.take_text_title else R.string.key_down_title
                                     SettingsPage.KEY_UP -> R.string.key_up_title
+                                    SettingsPage.FAB_TEXT -> R.string.take_text_title
                                     SettingsPage.TEXT -> R.string.settings_text
                                     else -> R.string.section_about
                                 },
@@ -305,6 +343,7 @@ fun MainScreen(activity: ComponentActivity) {
                     return@Column
                 }
                 UpdateBanner(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                ModelBanner(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
                 AskNotificationsOnce()
                 ReadyCard(
                     sendKey = sendKey && insertionMode == InsertionMode.TEXT_FIELD,
@@ -353,7 +392,7 @@ private fun Header() {
 }
 
 /** The app's pages: the settings list, and the Brain and "hide in apps" pages opened from it. */
-private enum class Page { MAIN, BRAIN, HIDDEN_APPS }
+private enum class Page { MAIN, BRAIN, CONTEXT, HIDDEN_APPS }
 
 /**
  * Android 13+ shows notifications only with permission. Asked once, when the app is set

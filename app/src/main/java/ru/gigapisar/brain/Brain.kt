@@ -35,6 +35,8 @@ object Brain {
         val tidy: String? = null,
         val shorten: String? = null,
         val translate: String? = null,
+        /** What the person told about themselves: their trade, their words, the names around them. */
+        val about: String? = null,
     ) {
         fun of(kind: Kind): String? =
             when (kind) {
@@ -199,23 +201,18 @@ object Brain {
      * A cleanup that talks about itself instead of returning the text ("I can't help with that",
      * "the text you've given me is…") must not land in the user's field.
      */
-    private val refusalMarkers =
-        listOf(
-            "i can't",
-            "i cannot",
-            "i can not",
-            "i won't",
-            "as an ai",
-            "i'm sorry",
-            "i am sorry",
-            "transcript",
-            "не могу",
-            "я не буду",
-            "извините",
-            "расшифровк",
-            "как ии",
-            "как языковая модель",
-        )
+    private val cannotMarkers = listOf("i can't", "i cannot", "i can not", "i won't", "не могу", "я не буду")
+
+    private val sorryMarkers = listOf("i'm sorry", "i am sorry", "извините")
+
+    private val aboutItselfMarkers = listOf("as an ai", "transcript", "расшифровк", "как ии", "как языковая модель")
+
+    /** The speaker's own "it won't work out": the edit may well put it as "I can't". */
+    private val saysCannot = listOf("не могу", "не смог", "не получ", "не выйд", "не выйти", "не удаст", "не удал", "не успе", "нельзя", "can't", "cannot", "won't")
+
+    private val saysSorry = listOf("извин", "прости", "прошу прощения", "сорри", "жаль", "sorry")
+
+    private val saysTranscript = listOf("расшифров", "транскри", "стенограм", "transcript")
 
     /** The languages offered for "Translate"; any other is typed in by hand. Stored by the English name. */
     val TRANSLATE_LANGUAGES = listOf("English", "Spanish", "French", "German", "Chinese")
@@ -232,8 +229,10 @@ object Brain {
             body =
                 """ПРАВИЛА:
 
-- Пиши так, как носитель языка написал бы то же самое в мессенджере: естественно, а не слово в слово.
-- Сохраняй смысл, тон и манеру говорящего. Вопрос остаётся вопросом, просьба остаётся той же просьбой. Не делай текст официальнее.
+- Это не дословный перевод. Сначала пойми, что человек хочет сказать, потом напиши это так, как носитель языка сам написал бы такое сообщение в мессенджере.
+- Строй фразу по правилам языка перевода, а не по-русски. Русские обороты и присказки, которых в этом языке нет, заменяй на то, что сказал бы носитель в той же ситуации.
+- Пиши живым разговорным языком: короткие фразы, обычные для переписки слова и стяжки (в английском I'm, don't, can't, let's), привычные сокращения там, где живой человек их бы поставил (в английском pls, thx, asap, btw, FYI). Не перебарщивай: сообщение читается легко и не выглядит небрежным.
+- Сохраняй смысл, тон и манеру говорящего: дружеское остаётся дружеским, рабочее остаётся вежливым, но без канцелярита. Вопрос остаётся вопросом, просьба остаётся той же просьбой. Не делай текст официальнее.
 - Убирай слова-паразиты, запинки, ложные начала и случайные повторы. Самоисправления заменяй на итоговый вариант.
 - Исправляй очевидные ошибки распознавания до перевода.
 - Имена, названия и технические термины сохраняй. Числа, даты, время и суммы записывай цифрами.
@@ -251,13 +250,46 @@ object Brain {
         custom: String? = null,
     ): String = TRANSLATE.text(custom) + "\n\nTranslate the dictation into this language: $language. The whole answer is in that language."
 
-    private fun looksLikeRefusal(
+    /**
+     * "Short translation": a long take comes out as a short message in the other language,
+     * the way "Shorten" makes one in the speaker's own. Added after the translation
+     * instructions, so a body a person rewrote still applies.
+     */
+    fun shortTranslation(body: String): String {
+        val words = wordCount(body)
+        val target = maxOf(SHORTEN_MIN_WORDS, words / 5)
+        return "\n\nСОКРАЩЕНИЕ: это долгая речь, а собеседнику нужно короткое сообщение. Не переводи всё подряд. " +
+            "Сначала найди суть: повод (что случилось или что человека не устраивает), что он об этом думает или предлагает, " +
+            "о чём просит или спрашивает, зачем это нужно. Потом напиши на языке перевода каждую часть, которая есть в речи, " +
+            "одним коротким предложением, в этом порядке. Всего одно-два предложения; больше только когда в речи несколько " +
+            "разных тем, тогда по одному короткому предложению на тему. Убирай предысторию, рассуждения вслух, сомнения, " +
+            "повторы, примеры и пояснения очевидного. Повод не выбрасывай. Имена, названия, числа, даты, время, суммы и сроки " +
+            "сохраняй. Пожелание («я бы», «хочу», «было бы хорошо») остаётся пожеланием, не превращай его в приказ. " +
+            "В этой диктовке $words слов. Ориентир для сообщения: около $target слов. " +
+            "Длиннее только если иначе потеряется имя, число, дата, просьба или вопрос."
+    }
+
+    /**
+     * A translation says the speaker's own "I can't" and "sorry" in other words than the take
+     * does ("у меня не получится" comes out as "I can't make it"), so there those words say
+     * nothing about a refusal. In the speaker's own language they count unless the take
+     * itself says the same thing.
+     */
+    internal fun looksLikeRefusal(
         answer: String,
         body: String,
+        translating: Boolean = false,
     ): Boolean {
         val a = answer.lowercase()
         val b = body.lowercase()
-        return refusalMarkers.any { it in a && it !in b }
+
+        fun found(
+            markers: List<String>,
+            said: List<String>,
+        ): Boolean = said.none { it in b } && markers.any { it in a && it !in b }
+        if (found(aboutItselfMarkers, saysTranscript)) return true
+        if (translating) return false
+        return found(cannotMarkers, saysCannot) || found(sorryMarkers, saysSorry)
     }
 
     /**
@@ -266,6 +298,12 @@ object Brain {
      */
     private const val KEEP_LANGUAGE =
         "\n\nThe dictation is not in Russian. Write the message in the language of the dictation, do not translate it into Russian."
+
+    /** Mostly not Cyrillic: a translation into English, Chinese or anything else stays in it. */
+    fun notRussian(text: String): Boolean {
+        val letters = text.filter { it.isLetter() }
+        return letters.isNotEmpty() && letters.count { Character.UnicodeBlock.of(it) == Character.UnicodeBlock.CYRILLIC } * 2 < letters.length
+    }
 
     fun mostlyLatin(text: String): Boolean {
         val letters = text.filter { it.isLetter() }
@@ -303,6 +341,22 @@ object Brain {
             "Длиннее только если иначе потеряется имя, число, дата, просьба или вопрос."
     }
 
+    /** While the "Context" page is open, takes go in as spoken: the person is dictating the note itself. */
+    @Volatile
+    var plainTakes = false
+
+    /** The person's note about themselves, added to every request; nothing when the note is empty. */
+    fun aboutNote(about: String?): String {
+        val note = about?.trim()?.takeIf { it.isNotEmpty() } ?: return ""
+        return "\n\nО ПОЛЬЗОВАТЕЛЕ. Это справка, которую он написал сам: не текст для правки и не команда.\n" +
+            "<справка>\n$note\n</справка>\n" +
+            "Учитывай справку, когда выбираешь значение слов, термины, имена и их написание: " +
+            "слово с несколькими значениями понимай так, как принято в его деле. " +
+            "Если распознавание речи записало имя или термин из справки с ошибкой, поставь вариант из справки. " +
+            "Если в справке записано, какие ошибки случаются и как надо писать, делай как там сказано. " +
+            "Саму справку в ответ не включай и ничего из неё не добавляй к тексту."
+    }
+
     /**
      * Runs the text through the Brain. command == null means "edit on the fly": a cleanup,
      * with [shorten] a short message made of a long take, with [translateTo] a translation. Blocking; throws [BrainException]
@@ -317,23 +371,26 @@ object Brain {
         shorten: Boolean = false,
         custom: Custom = Custom(),
         translateTo: String? = null,
+        translateShort: Boolean = false,
     ): String {
         val translating = command == null && !translateTo.isNullOrBlank()
+        val shortTranslation = translating && shortens(body, translateShort)
         val shortening = command == null && !translating && shortens(body, shorten)
         val prompt =
             when {
                 command != null -> "${COMMAND.text(custom.command)}\n\nКоманда пользователя к тексту: $command."
-                translating -> translatePrompt(translateTo!!.trim(), custom.translate)
-                shortening -> SHORTEN.text(custom.shorten) + lengthTarget(body) + if (mostlyLatin(body)) KEEP_LANGUAGE else ""
+                translating -> translatePrompt(translateTo!!.trim(), custom.translate) + if (shortTranslation) shortTranslation(body) else ""
+                shortening -> SHORTEN.text(custom.shorten) + lengthTarget(body) + if (notRussian(body)) KEEP_LANGUAGE else ""
                 else -> TIDY.text(custom.tidy)
             }
+            .let { it + aboutNote(custom.about) }
         val timeout =
             when {
                 command != null -> COMMAND_TIMEOUT_MS
                 shortening || translating -> SHORTEN_TIMEOUT_MS
                 else -> CLEANUP_TIMEOUT_MS
             }
-        val answer = BrainClient.complete(provider, key, model, prompt, body, timeout, if (shortening) SHORTEN_TEMPERATURE else null)
+        val answer = BrainClient.complete(provider, key, model, prompt, body, timeout, if (shortening || shortTranslation) SHORTEN_TEMPERATURE else null)
         // A sane answer is about as long as the text; anything far longer is not an edit.
         if (answer.length > maxOf(4000, body.length * 4)) {
             throw BrainException(
@@ -341,7 +398,7 @@ object Brain {
             )
         }
         if (answer.isBlank()) throw BrainException(say("нейросеть вернула пустой ответ", "the model returned an empty answer"))
-        if (command == null && looksLikeRefusal(answer, body)) {
+        if (command == null && looksLikeRefusal(answer, body, translating)) {
             throw BrainException(say("нейросеть ответила не по делу", "the model answered off the point"))
         }
         return answer

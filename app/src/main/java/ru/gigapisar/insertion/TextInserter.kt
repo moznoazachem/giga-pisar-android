@@ -89,6 +89,14 @@ class TextInserter(
         }
     }
 
+    /** The field's text now, to check it before an edit; null when it cannot be read. */
+    fun currentText(insertion: Insertion): String? =
+        try {
+            if (insertion.keyboard || !insertion.node.refresh()) null else fieldText(insertion.node)
+        } catch (_: Throwable) {
+            null
+        }
+
     /**
      * Swaps [inserted] at [insertion] back to [original]. False when the field changed since
      * (the user typed, or left the app): then nothing is touched blindly.

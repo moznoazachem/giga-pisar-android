@@ -162,4 +162,23 @@ class BrainTest {
         assertFalse(BrainProviders.sameCustomServer("https://api.example.com/v1", ""))
         assertFalse(BrainProviders.sameCustomServer("", ""))
     }
+
+    @Test
+    fun translationThatSaysCannotIsNotRefusal() {
+        // The speaker's own "it won't work out" comes out as "I can't" in the translation.
+        assertFalse(Brain.looksLikeRefusal("I can't make it tomorrow", "у меня завтра не получится", translating = true))
+        assertFalse(Brain.looksLikeRefusal("I'm sorry, I won't come", "прости, я не приду", translating = true))
+        assertFalse(Brain.looksLikeRefusal("I'll send the transcript today", "расшифровку пришлю сегодня", translating = true))
+        assertTrue(Brain.looksLikeRefusal("As an AI, I translate texts", "привет, как дела", translating = true))
+        assertTrue(Brain.looksLikeRefusal("The transcript is empty", "привет, как дела", translating = true))
+    }
+
+    @Test
+    fun refusalInTheSpeakersLanguage() {
+        assertTrue(Brain.looksLikeRefusal("Извините, я не могу с этим помочь.", "привет, как дела"))
+        assertTrue(Brain.looksLikeRefusal("I'm sorry, I can't help with that.", "привет, как дела"))
+        // A shortened take may put the speaker's own words as "не могу".
+        assertFalse(Brain.looksLikeRefusal("Завтра не могу.", "слушай, у меня завтра, наверное, не получится"))
+        assertFalse(Brain.looksLikeRefusal("Не могу приехать.", "я не могу приехать"))
+    }
 }

@@ -95,25 +95,51 @@ internal fun brainReady(
     return provider != null && brain.model != null && (provider.local || provider.custom || KeyVault.load(context, provider.id) != null)
 }
 
-/** The Brain row in the main settings list: its state at a glance, opens the Brain page. */
+/**
+ * The Brain row in the main settings list: the switch turns the whole Brain on and off, the
+ * name opens its page. With no service connected there is nothing to switch: the row opens it.
+ */
 @Composable
 internal fun BrainRow(
     brain: SettingsRepository.BrainSettings,
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val provider = BrainProviders.endpoint(BrainProviders.byId(brain.providerId), brain.ollamaUrl, brain.customUrl)
-    val ready = brainReady(context, brain)
-    OneRow(
+    if (!brainReady(context, brain)) {
+        OneRow(
+            title = stringResource(R.string.brain_switch),
+            subtitle = stringResource(R.string.brain_row_none),
+            modifier = Modifier.clickable(onClick = onOpen),
+            trailing = { OneChevron() },
+        )
+        return
+    }
+    SwitchAndOpenRow(
         title = stringResource(R.string.brain_switch),
         subtitle =
-            when {
-                !ready -> stringResource(R.string.brain_row_none)
-                brain.inUse -> stringResource(R.string.brain_row_on, provider!!.name, brain.model!!)
-                else -> stringResource(R.string.brain_row_off, provider!!.name)
+            if (brain.on) {
+                stringResource(R.string.brain_row_model, provider!!.name, brain.model!!)
+            } else {
+                stringResource(R.string.brain_row_paused)
             },
-        subtitleColor =
-            if (ready && brain.inUse) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        checked = brain.on,
+        onChange = { on -> scope.launch { SettingsRepository.setBrainOn(context, on) } },
+        onOpen = onOpen,
+        subtitleColor = if (brain.on) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+    )
+}
+
+/** The "Context" row in the main settings list: what the person told about themselves, opens its page. */
+@Composable
+internal fun ContextRow(
+    brain: SettingsRepository.BrainSettings,
+    onOpen: () -> Unit,
+) {
+    OneRow(
+        title = stringResource(R.string.brain_about),
+        subtitle = brain.prompts.about?.lineSequence()?.firstOrNull()?.take(60) ?: stringResource(R.string.brain_about_empty),
         modifier = Modifier.clickable(onClick = onOpen),
         trailing = { OneChevron() },
     )
@@ -144,6 +170,7 @@ internal fun BrainScreen(
     brain: SettingsRepository.BrainSettings,
     onBack: () -> Unit,
     onOpenKeys: () -> Unit = {},
+    onOpenContext: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -205,9 +232,9 @@ internal fun BrainScreen(
             }
         }
         when (shown) {
-            BrainTab.CLOUD -> BrainCloudTab(brain = brain, onEditPrompt = { editing = it }, onOpenKeys = onOpenKeys)
-            BrainTab.CUSTOM -> BrainCustomTab(brain = brain, customActive = customActive, onEditPrompt = { editing = it }, onOpenKeys = onOpenKeys)
-            BrainTab.LOCAL -> BrainLocalTab(brain = brain, ollamaActive = ollamaActive, onEditPrompt = { editing = it }, onOpenKeys = onOpenKeys)
+            BrainTab.CLOUD -> BrainCloudTab(brain = brain, onEditPrompt = { editing = it }, onOpenKeys = onOpenKeys, onOpenContext = onOpenContext)
+            BrainTab.CUSTOM -> BrainCustomTab(brain = brain, customActive = customActive, onEditPrompt = { editing = it }, onOpenKeys = onOpenKeys, onOpenContext = onOpenContext)
+            BrainTab.LOCAL -> BrainLocalTab(brain = brain, ollamaActive = ollamaActive, onEditPrompt = { editing = it }, onOpenKeys = onOpenKeys, onOpenContext = onOpenContext)
         }
     }
 }
@@ -224,6 +251,7 @@ private fun BrainOptions(
     brain: SettingsRepository.BrainSettings,
     onEditPrompt: (Brain.Kind) -> Unit,
     onOpenKeys: () -> Unit,
+    onOpenContext: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -264,6 +292,9 @@ private fun BrainOptions(
                     modifier = Modifier.clickable(onClick = onOpenKeys),
                     trailing = { OneChevron() },
                 )
+            }, {
+                // What the person told about themselves: it goes to the Brain with each take.
+                ContextRow(brain = brain, onOpen = onOpenContext)
             }),
     )
 }
@@ -338,15 +369,31 @@ internal fun TranslateLanguageRow(
     onChange: (String) -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
-    val listed = languageNames[language]
     OneRow(
         title = stringResource(R.string.brain_translate_language),
-        subtitle = listed?.let { stringResource(it) } ?: language,
+        subtitle = languageName(language),
         subtitleColor = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { choosing = true },
         trailing = { OneChevron() },
     )
+    if (choosing) TranslateLanguageDialog(language, onChange) { choosing = false }
+}
+
+/** The language as the person reads it: a listed one by its name, any other as typed. */
+@Composable
+internal fun languageName(language: String): String = languageNames[language]?.let { stringResource(it) } ?: language
+
+/** The list of languages to translate into, with a field for any other. */
+@Composable
+internal fun TranslateLanguageDialog(
+    language: String,
+    onChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var choosing by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(choosing) { if (!choosing) onDismiss() }
     if (!choosing) return
+    val listed = languageNames[language]
     var own by remember { mutableStateOf(if (listed == null) language else "") }
     AlertDialog(
         onDismissRequest = { choosing = false },
@@ -405,6 +452,7 @@ private fun BrainCloudTab(
     brain: SettingsRepository.BrainSettings,
     onEditPrompt: (Brain.Kind) -> Unit,
     onOpenKeys: () -> Unit,
+    onOpenContext: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -503,7 +551,7 @@ private fun BrainCloudTab(
     ) {
         StatusCard(status = status, ready = ready, active = active, model = brain.model)
 
-        BrainOptions(active = ready, brain = brain, onEditPrompt = onEditPrompt, onOpenKeys = onOpenKeys)
+        BrainOptions(active = ready, brain = brain, onEditPrompt = onEditPrompt, onOpenKeys = onOpenKeys, onOpenContext = onOpenContext)
 
         if (saved.isNotEmpty()) {
             SectionTitle(R.string.brain_services)
@@ -645,6 +693,7 @@ private fun BrainCustomTab(
     customActive: Boolean,
     onEditPrompt: (Brain.Kind) -> Unit,
     onOpenKeys: () -> Unit,
+    onOpenContext: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -756,7 +805,7 @@ private fun BrainCustomTab(
             model = brain.model.takeIf { customActive },
         )
 
-        BrainOptions(active = customActive, brain = brain, onEditPrompt = onEditPrompt, onOpenKeys = onOpenKeys)
+        BrainOptions(active = customActive, brain = brain, onEditPrompt = onEditPrompt, onOpenKeys = onOpenKeys, onOpenContext = onOpenContext)
 
         if (customActive && models.size > 1) {
             SectionTitle(R.string.brain_models)
@@ -877,6 +926,7 @@ private fun BrainLocalTab(
     ollamaActive: Boolean,
     onEditPrompt: (Brain.Kind) -> Unit,
     onOpenKeys: () -> Unit,
+    onOpenContext: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1015,7 +1065,7 @@ private fun BrainLocalTab(
             model = brain.model.takeIf { ollamaActive },
         )
 
-        BrainOptions(active = ollamaActive, brain = brain, onEditPrompt = onEditPrompt, onOpenKeys = onOpenKeys)
+        BrainOptions(active = ollamaActive, brain = brain, onEditPrompt = onEditPrompt, onOpenKeys = onOpenKeys, onOpenContext = onOpenContext)
 
         if (ollamaActive && models.isNotEmpty()) {
             SectionTitle(R.string.brain_models)
@@ -1190,12 +1240,9 @@ internal fun SwitchItem(
     OneRow(
         title = stringResource(title),
         subtitle = stringResource(subtitle),
-        modifier =
-            Modifier
-                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-                // Waits for a connected service: shown, but faded.
-                .alpha(if (enabled) 1f else 0.45f),
-        trailing = { OneSwitch(checked) },
+        // Waits for a connected service: shown, but faded.
+        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+        trailing = { OneSwitchTarget(checked, enabled, onChange) },
     )
 }
 

@@ -25,8 +25,15 @@ class GigaAmOnnxRecognizer(
     private val environment =
         OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
 
+    // GigaAM v3, kept until v4 is downloaded.
     private var session: OrtSession? = null
     private var vocabulary: List<String>? = null
+
+    // GigaAM v4.
+    private var encoder: OrtSession? = null
+    private var advance: OrtSession? = null
+    private var pieces: List<String>? = null
+    private var head = 0
 
     /**
      * Any length: a take longer than the model hears at once is cut at pauses into
@@ -37,12 +44,105 @@ class GigaAmOnnxRecognizer(
         require(pcm.isNotEmpty()) {
             "Empty audio"
         }
-        val pieces = AudioChunker.bounds(pcm, AudioRecorder.SAMPLE_RATE, CHUNK_SECONDS)
-        if (pieces.size == 1) return transcribePiece(pcm)
-        return pieces
-            .map { range -> transcribePiece(pcm.copyOfRange(range.first, range.last + 1)).trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString(" ")
+        val new = modelManager.isNewInstalled()
+        // v4 writes a word or two over plain noise; a take this quiet holds no speech.
+        if (new && loudness(pcm) < SILENCE_DB) return ""
+        if (new && session != null) {
+            session?.close()
+            session = null
+            vocabulary = null
+        }
+        val recognize: (ShortArray) -> String = if (new) ::transcribePieceNew else ::transcribePiece
+        val bounds = AudioChunker.bounds(pcm, AudioRecorder.SAMPLE_RATE, CHUNK_SECONDS)
+        val text =
+            if (bounds.size == 1) {
+                recognize(pcm)
+            } else {
+                bounds
+                    .map { range -> recognize(pcm.copyOfRange(range.first, range.last + 1)).trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ")
+            }
+        return text
+    }
+
+    /**
+     * v4: the encoder returns the lengths and the projections of its heads, the second model
+     * turns them into tokens [steps, heads, 1]; a step with nothing to say is -1.
+     */
+    private fun transcribePieceNew(pcm: ShortArray): String {
+        if (pcm.size < AudioRecorder.SAMPLE_RATE / 10) return ""
+        require(pcm.size <= AudioRecorder.SAMPLE_RATE * 25) { "Audio is longer than 25 seconds" }
+        openNew()
+        val extracted = FeatureExtractor.extract(pcm)
+        val frames = extracted.frameCount.toLong()
+        val featureTensor =
+            OnnxTensor.createTensor(environment, FloatBuffer.wrap(extracted.features), longArrayOf(1L, FeatureExtractor.N_MELS.toLong(), frames))
+        val lengthTensor = OnnxTensor.createTensor(environment, LongBuffer.wrap(longArrayOf(frames)), longArrayOf(1L))
+        try {
+            encoder!!.run(mapOf("audio_signal" to featureTensor, "length" to lengthTensor)).use { encoded ->
+                check(encoded.size() >= 2) { "The encoder returned ${encoded.size()} outputs instead of two" }
+                val inputs = mapOf("projected" to encoded[1] as OnnxTensor, "lengths" to encoded[0] as OnnxTensor)
+                advance!!.run(inputs).use { advanced ->
+                    val tokens = advanced[0] as OnnxTensor
+                    val shape = tokens.info.shape
+                    if (shape.size != 3) return ""
+                    val steps = shape[0].toInt()
+                    val heads = shape[1].toInt()
+                    val batch = shape[2].toInt()
+                    if (steps == 0) return ""
+                    check(head < heads && batch >= 1) { "The model returned tokens of an unexpected shape: ${shape.joinToString()}" }
+                    val ids = tokens.longBuffer
+                    val vocabulary = pieces!!
+                    val text = StringBuilder()
+                    for (step in 0 until steps) {
+                        val id = ids.get((step * heads + head) * batch).toInt()
+                        if (id < 0 || id >= vocabulary.size) continue
+                        val piece = vocabulary[id]
+                        if (!piece.startsWith("<")) text.append(piece)   // skip <unk> and friends
+                    }
+                    return text.toString().replace('▁', ' ').trim()
+                }
+            }
+        } finally {
+            featureTensor.close()
+            lengthTensor.close()
+        }
+    }
+
+    private fun openNew() {
+        if (encoder != null && advance != null && pieces != null) return
+        val options = OrtSession.SessionOptions()
+        options.setIntraOpNumThreads(max(2, Runtime.getRuntime().availableProcessors() - 1))
+        try {
+            if (encoder == null) encoder = environment.createSession(modelManager.file(ModelConfig.ENCODER_FILE_NAME).absolutePath, options)
+            if (advance == null) advance = environment.createSession(modelManager.file(ModelConfig.ADVANCE_FILE_NAME).absolutePath, options)
+        } finally {
+            options.close()
+        }
+        pieces = SentencePieces.read(modelManager.file(ModelConfig.TOKENIZER_FILE_NAME))
+        // The encoder gives every head; we read the one with punctuation.
+        head = SentencePieces.heads(modelManager.file(ModelConfig.CONFIG_FILE_NAME)).indexOf("e2e").coerceAtLeast(0)
+    }
+
+    /** The loudest tenth of a second, in dBFS, past the first 0.3 s where the key click sits. */
+    private fun loudness(pcm: ShortArray): Float {
+        val window = AudioRecorder.SAMPLE_RATE / 10
+        val from = minOf(pcm.size, AudioRecorder.SAMPLE_RATE * 3 / 10)
+        if (pcm.size - from < window / 2) return 0f
+        var peak = 0.0
+        var i = from
+        while (i < pcm.size) {
+            val to = minOf(pcm.size, i + window)
+            var sum = 0.0
+            for (j in i until to) {
+                val v = pcm[j] / 32768.0
+                sum += v * v
+            }
+            peak = max(peak, kotlin.math.sqrt(sum / (to - i)))
+            i += window
+        }
+        return max(-100.0, 20.0 * kotlin.math.log10(peak + 1e-10)).toFloat()
     }
 
     private fun transcribePiece(pcm: ShortArray): String {
@@ -138,7 +238,7 @@ class GigaAmOnnxRecognizer(
 
         val created =
             environment.createSession(
-                modelManager.modelFile.absolutePath,
+                modelManager.legacyModelFile.absolutePath,
                 options,
             )
 
@@ -153,7 +253,7 @@ class GigaAmOnnxRecognizer(
         vocabulary?.let { return it }
 
         val tokens =
-            modelManager.vocabFile
+            modelManager.legacyVocabFile
                 .readLines(Charsets.UTF_8)
                 .filter { it.isNotBlank() }
                 .sortedBy { line ->
@@ -174,7 +274,7 @@ class GigaAmOnnxRecognizer(
                     token
                 }
 
-        check(tokens.size == ModelConfig.VOCAB_SIZE) {
+        check(tokens.size == ModelConfig.LEGACY_VOCAB_SIZE) {
             "Unexpected vocabulary size"
         }
 
@@ -261,6 +361,10 @@ class GigaAmOnnxRecognizer(
     fun close() {
         session?.close()
         session = null
+        encoder?.close()
+        encoder = null
+        advance?.close()
+        advance = null
     }
 
     private object FeatureExtractor {
@@ -616,5 +720,8 @@ class GigaAmOnnxRecognizer(
     private companion object {
         /** A little under the model's 25 seconds, so a cut at the limit never trips it. */
         const val CHUNK_SECONDS = 24.0
+
+        /** Below this a take is silence for v4, as in the desktop apps. */
+        const val SILENCE_DB = -40f
     }
 }

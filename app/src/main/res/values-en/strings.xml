@@ -18,7 +18,11 @@
     <string name="service_enabled">On</string>
     <string name="service_disabled">Off, tap to turn on</string>
 
-    <string name="model_name">GigaAM v3 model</string>
+    <string name="model_name">GigaAM v4 model</string>
+    <string name="model_name_old">GigaAM v3 model</string>
+    <string name="model_new_title">A new speech model is out</string>
+    <string name="model_new_text">GigaAM v4 understands English speech on par with large modern models and gets English words inside Russian speech right. Russian is more accurate too, slang and work terms most of all.\n\nThe download is 164 MB, better over Wi-Fi. While it downloads, Pisar works as before.</string>
+    <string name="model_old_hint">Installed, 225 MB. The new model is waiting on the main screen</string>
     <string name="downloading_model">Downloading the model: %1$d%%</string>
     <string name="download_error">Download failed: %1$s</string>
     <string name="model_verification_failed">The model downloaded but did not pass the check</string>
@@ -59,7 +63,7 @@
     <string name="setup_oem_next">Done, next</string>
     <string name="setup_oem_hint">Only the phone can grant these; the app cannot turn them on itself. If a button does not open the right screen, find it by hand in the phone settings.</string>
     <string name="setup_model_title">Download the recognition model</string>
-    <string name="setup_model_text">GigaAM, 225 MB. Downloaded once, then Pisar works offline. Better over Wi-Fi.</string>
+    <string name="setup_model_text">GigaAM, 164 MB. Downloaded once, then Pisar works offline. Better over Wi-Fi.</string>
     <string name="setup_model_button">Download</string>
     <string name="setup_model_retry">Try again</string>
     <string name="ready_title">Try it here</string>
@@ -101,7 +105,7 @@
     <string name="lower_tidy">Tidied up</string>
     <string name="lower_short">Shortened</string>
     <string name="lower_translate">Translated</string>
-    <string name="lower_text_note">The floating button puts the text in the same way. Tap a name to read or change its instructions.</string>
+    <string name="lower_text_note">Tap a name to read or change its instructions.</string>
     <string name="lower_tap_title">A short press after a dictation</string>
     <string name="upper_title">What volume up does</string>
     <string name="upper_record">Records too</string>
@@ -127,13 +131,11 @@
     <string name="simple_syntax">Simplify punctuation</string>
     <string name="simple_syntax_hint">When the take is a single sentence, insert it in lowercase and without the final period, like a line in a chat</string>
     <string name="settings_enabled">On</string>
-    <string name="settings_button_summary">Size, gestures, the edge strip</string>
+    <string name="settings_button_summary">Size, glass, gestures</string>
     <string name="settings_keys_summary">Which key records, which one edits</string>
     <string name="settings_text">Text</string>
     <string name="settings_text_summary">Period, capital letter, “uh”, where the text goes</string>
     <string name="settings_about_summary">Language, site, speech model</string>
-    <string name="fab_edge_handle">Tuck the button into the edge</string>
-    <string name="fab_edge_handle_hint">A narrow strip stays at the edge. Hold it and speak</string>
     <string name="fab_gestures">Button gestures</string>
     <string name="fab_gestures_hint">Up to the lock: hands-free. Sideways: cancel</string>
 
@@ -143,7 +145,7 @@
 
     <string name="section_permissions">Permissions</string>
     <string name="section_recognition">Recognition</string>
-    <string name="model_installed_hint">Installed, 225 MB. Works offline</string>
+    <string name="model_installed_hint">Installed, 253 MB. Works offline</string>
 
     <string name="section_about">About</string>
     <string name="about_site">Website</string>
@@ -162,6 +164,8 @@
     <string name="no_final_period_hint">The take goes in without its final period, however many sentences it has. Question and exclamation marks stay</string>
     <string name="drop_hesitations">Remove “uh” and “um”</string>
     <string name="drop_hesitations_hint">Cuts hesitation sounds like «э-э», «а-а», «м-м» out of the take. Works on the phone itself, offline</string>
+    <string name="brain_translate_short">Translate into a short message</string>
+    <string name="brain_translate_short_hint">The Brain boils a long take down to the point and writes a sentence or two in the other language. A take under 12 words is translated whole</string>
     <string name="brain_skip_short">Short takes unedited</string>
     <string name="brain_skip_short_hint">A take under 12 words goes in at once and is not sent anywhere. Commands after the word “Pisar” always run</string>
     <string name="brain_swapped_original">As dictated</string>
@@ -206,6 +210,8 @@
 
     <string name="back">Back</string>
     <string name="brain_row_none">Off. Needs a DeepSeek, OpenAI or other service key</string>
+    <string name="brain_row_model">%1$s, %2$s</string>
+    <string name="brain_row_paused">Off. The key and settings are kept</string>
     <string name="brain_row_on">On. %1$s, %2$s</string>
     <string name="brain_row_off">Off. %1$s key saved</string>
     <string name="brain_services">Services</string>
@@ -272,6 +278,9 @@
     <string name="copy_text">Copy</string>
     <string name="fab_size">Button size</string>
     <string name="fab_size_smaller">smaller</string>
+    <string name="fab_opacity">Glass</string>
+    <string name="fab_opacity_clear">clearer</string>
+    <string name="fab_opacity_dense">denser</string>
     <string name="fab_size_bigger">bigger</string>
     <string name="fab_hidden_apps">Hide in apps</string>
     <string name="fab_hidden_none">Shown everywhere</string>
@@ -283,4 +292,50 @@
     <string name="disclosure_text">Pisar uses the accessibility service to:\n\n• show the microphone button when a text field is open;\n• notice that you hold volume down in a text field;\n• put the dictated text where the cursor is.\n\nFor this, Pisar sees which text field is open and what is written in it. It does not store any of it and sends it nowhere. Speech is recognized on the phone. Only if you turn on the cloud Brain yourself does the dictated text go to the service you chose; the Brain never works in password fields.</string>
     <string name="disclosure_agree">I agree</string>
     <string name="disclosure_decline">Not now</string>
+    <string name="brain_about">Context</string>
+    <string name="brain_about_empty">Tell about yourself so Pisar gets your words right</string>
+    <string name="brain_about_text">Tell about yourself by voice or in writing: what you do, the words of your trade, the names of people you often mention. Note the mistakes you see here too: what you said, what came out and how it should be. To dictate, tap the field and speak as usual: here Pisar writes your words down as they are.</string>
+    <string name="brain_about_example">I am an accountant, I write to colleagues and clients.\n\"Close\" means the month-end close, \"recs\" are reconciliations.\nMy manager is Rob, not Bob.\nWhen I say \"accruals\" and it comes out as \"a cruel\", write \"accruals\".</string>
+    <string name="brain_about_privacy">Context works when the Brain is on. This text is kept in Pisar\'s settings and goes to the chosen service with every take the Brain edits. Do not write here what you would not send there.</string>
+    <string name="brain_about_clear">Clear</string>
+    <string name="brain_about_why">What it is for. Many words have several meanings, and without a hint the Brain picks the most common one. Knowing who you are, it takes your words the right way, spells names correctly and finds the exact terms when translating.</string>
+    <string name="brain_about_example_title">Example</string>
+    <string name="take_choice_send">Send</string>
+    <string name="take_choices">Buttons after a dictation</string>
+    <string name="take_choices_hint">The text goes into the field, and Send, Tidy up, Shorten and Translate appear next to the button. They can be tapped one after another: Shorten after Translate shortens the translation. They go away after 10 seconds without a tap</string>
+    <string name="take_choices_section">Which buttons to show</string>
+    <string name="take_choices_brain_note">Tidy up, Shorten, Translate and your own buttons work through the Brain. Without it only Send is left</string>
+    <string name="brain_meant_title">Is this what you meant?</string>
+    <string name="brain_meant_yes">Yes, save</string>
+    <string name="brain_meant_edit">Edit</string>
+    <string name="brain_meant_keep">Keep mine</string>
+    <string name="brain_meant_checking">The Brain is reading…</string>
+    <string name="brain_meant_failed">The Brain did not answer, saved as written</string>
+    <string name="take_choice_undo">Undo</string>
+    <string name="take_custom_page_text">The button appears in the column after a dictation. Tap it, and the Brain does with the text what you write here. On saving, the Brain offers its own wording.</string>
+    <string name="take_custom_examples_title">Examples</string>
+    <string name="take_custom_examples">Friend: rewrite it for a close friend, casual, slang is fine\nChinese: translate into Chinese\nBoss: rewrite it politely and businesslike</string>
+    <string name="settings_row_off">Off</string>
+    <string name="key_off_summary">Off. Works as a plain volume key</string>
+    <string name="key_action">Your own action</string>
+    <string name="key_action_empty">Tap the name and write what to do with the text</string>
+    <string name="key_action_page_lower">Volume down will put in the text the Brain has reworked as you write here. On saving, the Brain offers its own wording.</string>
+    <string name="key_action_page_upper">Press volume up briefly after a dictation, and the Brain does with the text what you write here. Another press puts it back. On saving, the Brain offers its own wording.</string>
+    <string name="key_action_page_fab">The floating button will put in the text the Brain has reworked as you write here. On saving, the Brain offers its own wording.</string>
+    <string name="key_action_examples">Rewrite it for a close friend, casual, slang is fine\nTranslate into Chinese\nRewrite it politely and businesslike</string>
+    <string name="lower_sum_custom">Records. Text with your own action</string>
+    <string name="upper_sum_custom">Does your own action with the text after a dictation</string>
+    <string name="take_custom_section">Your own buttons</string>
+    <string name="take_custom_note">The Brain does with the text what you write here. For example: \"Rewrite it for a friend, slang is fine\" or \"Translate into Chinese\". Up to three buttons</string>
+    <string name="take_custom_add">Add a button of your own</string>
+    <string name="take_custom_title">Your own button</string>
+    <string name="take_custom_name">Name on the button</string>
+    <string name="take_custom_name_example">Friend</string>
+    <string name="take_custom_instruction">What to do with the text</string>
+    <string name="take_custom_instruction_example">Rewrite it for a close friend, slang is fine</string>
+    <string name="take_custom_save">Save</string>
+    <string name="take_custom_delete">Delete</string>
+    <string name="take_choice_prompt_standard">The Brain\'s instruction: standard</string>
+    <string name="take_choice_prompt_own">The Brain\'s instruction: your own</string>
+    <string name="take_choice_translate_into">Language: %1$s</string>
 </resources>

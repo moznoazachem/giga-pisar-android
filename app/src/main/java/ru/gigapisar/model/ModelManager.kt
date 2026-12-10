@@ -20,163 +20,133 @@ class ModelManager(
     private val modelDirectory: File =
         context.getDir(ModelConfig.DIRECTORY_NAME, Context.MODE_PRIVATE)
 
-    val modelFile: File
-        get() =
-            File(
-                modelDirectory,
-                ModelConfig.MODEL_FILE_NAME,
-            )
+    fun file(name: String): File = File(modelDirectory, name)
 
-    val vocabFile: File
-        get() =
-            File(
-                modelDirectory,
-                ModelConfig.VOCAB_FILE_NAME,
-            )
+    val legacyModelFile: File
+        get() = file(ModelConfig.LEGACY_MODEL_FILE_NAME)
 
-    private val readyFile: File
-        get() =
-            File(
-                modelDirectory,
-                ModelConfig.READY_FILE_NAME,
-            )
+    val legacyVocabFile: File
+        get() = file(ModelConfig.LEGACY_VOCAB_FILE_NAME)
 
     @Volatile
-    private var isInstalledCached: Boolean? = null
+    private var newInstalledCached = false
 
-    fun isInstalled(): Boolean {
-        isInstalledCached?.let { return it }
-
+    /** GigaAM v4 is on the phone, whole. */
+    fun isNewInstalled(): Boolean {
+        if (newInstalledCached) return true
         val installed =
             try {
-                readyFile.exists() &&
-                    modelFile.exists() &&
-                    vocabFile.exists() &&
-                    modelFile.length() == ModelConfig.EXPECTED_MODEL_SIZE
+                file(ModelConfig.READY_FILE_NAME).exists() &&
+                    ModelConfig.FILES.all { (name, size) -> file(name).length() == size }
             } catch (_: Throwable) {
                 false
             }
-
-        if (installed) {
-            isInstalledCached = true
-        }
-
+        if (installed) newInstalledCached = true
         return installed
     }
 
+    /** The v3 model of the versions before 0.2.18 is still here. */
+    fun isLegacyInstalled(): Boolean =
+        try {
+            file(ModelConfig.LEGACY_READY_FILE_NAME).exists() &&
+                legacyVocabFile.exists() &&
+                legacyModelFile.length() == ModelConfig.LEGACY_MODEL_SIZE
+        } catch (_: Throwable) {
+            false
+        }
+
+    /** There is a model to dictate with, new or old. */
+    fun isInstalled(): Boolean = isNewInstalled() || isLegacyInstalled()
+
+    /**
+     * Downloads GigaAM v4. The old model is left alone until the new one is whole, so
+     * dictation works all the way through; then the old one is deleted.
+     */
     suspend fun download(onProgress: suspend (Int) -> Unit) {
         withContext(Dispatchers.IO) {
-            isInstalledCached = null
             modelDirectory.mkdirs()
-
-            // Old installation marker must never survive a failed update.
-            readyFile.delete()
-
-            val modelPart =
-                File(
-                    modelDirectory,
-                    "${ModelConfig.MODEL_FILE_NAME}.part",
-                )
-
-            val vocabPart =
-                File(
-                    modelDirectory,
-                    "${ModelConfig.VOCAB_FILE_NAME}.part",
-                )
-
-            modelFile.delete()
-            vocabFile.delete()
-
+            newInstalledCached = false
+            val ready = file(ModelConfig.READY_FILE_NAME)
+            ready.delete()
+            val archive = file("v4.tar.gz.part")
             try {
                 downloadFromMirrors(
-                    urls = ModelConfig.MODEL_URLS,
-                    destination = modelPart,
-                    expectedSha256 = ModelConfig.MODEL_SHA256,
+                    urls = listOf(ModelConfig.ARCHIVE_URL),
+                    destination = archive,
+                    expectedSha256 = ModelConfig.ARCHIVE_SHA256,
                     onProgress = onProgress,
                 )
-
-                require(modelPart.length() == ModelConfig.EXPECTED_MODEL_SIZE) {
-                    "Неверный размер модели: ${modelPart.length()}"
+                require(archive.length() == ModelConfig.ARCHIVE_SIZE) {
+                    "Неверный размер модели: ${archive.length()}"
                 }
-
-                moveFile(
-                    modelPart,
-                    modelFile,
-                )
-
-                downloadFromMirrors(
-                    urls = ModelConfig.VOCAB_URLS,
-                    destination = vocabPart,
-                    expectedSha256 = ModelConfig.VOCAB_SHA256,
-                    onProgress = {},
-                )
-
-                moveFile(
-                    vocabPart,
-                    vocabFile,
-                )
-
-                validateVocabulary()
-
-                readyFile.writeText("ok")
-                isInstalledCached = true
+                unpack(archive)
+                archive.delete()
+                ModelConfig.FILES.forEach { (name, size) ->
+                    val part = file("$name.part")
+                    require(part.length() == size) { "Неверный размер файла $name: ${part.length()}" }
+                }
+                ModelConfig.FILES.keys.forEach { name -> moveFile(file("$name.part"), file(name)) }
+                ready.writeText("ok")
+                newInstalledCached = true
+                file(ModelConfig.LEGACY_READY_FILE_NAME).delete()
+                legacyModelFile.delete()
+                legacyVocabFile.delete()
             } catch (error: Throwable) {
-                isInstalledCached = false
-                readyFile.delete()
-                modelFile.delete()
-                vocabFile.delete()
-                modelPart.delete()
-                vocabPart.delete()
-
+                ready.delete()
+                archive.delete()
+                ModelConfig.FILES.keys.forEach { name ->
+                    file("$name.part").delete()
+                    file(name).delete()
+                }
                 throw error
             }
         }
     }
 
-    private fun validateVocabulary() {
-        val lines =
-            vocabFile
-                .readLines(Charsets.UTF_8)
-                .filter { it.isNotBlank() }
-
-        require(lines.size == ModelConfig.VOCAB_SIZE) {
-            "Неожиданный размер vocabulary: ${lines.size}, " +
-                "ожидалось ${ModelConfig.VOCAB_SIZE}"
-        }
-
-        lines.forEachIndexed { index, line ->
-            val separator =
-                line.lastIndexOf(' ')
-
-            require(separator > 0) {
-                "Некорректная строка vocabulary #$index"
-            }
-
-            val token =
-                line.substring(
-                    0,
-                    separator,
-                )
-
-            val id =
-                line
-                    .substring(
-                        separator + 1,
-                    ).trim()
-                    .toIntOrNull()
-
-            require(id == index) {
-                "Некорректный ID vocabulary: " +
-                    "строка=$index, id=$id"
-            }
-
-            if (index == ModelConfig.BLANK_ID) {
-                require(token == "<blk>") {
-                    "Последний токен должен быть <blk>, " +
-                        "получен: $token"
+    /** A plain tar inside gzip: takes the files named in [ModelConfig.FILES], skips the rest. */
+    private suspend fun unpack(archive: File) {
+        java.util.zip.GZIPInputStream(BufferedInputStream(archive.inputStream(), 64 * 1024)).use { input ->
+            val header = ByteArray(512)
+            val buffer = ByteArray(64 * 1024)
+            while (readFully(input, header)) {
+                if (header.all { it == 0.toByte() }) break
+                val name = String(header, 0, 100, Charsets.UTF_8).substringBefore('\u0000').substringAfterLast('/')
+                val size = String(header, 124, 12, Charsets.US_ASCII).trim { it == ' ' || it == '\u0000' }.toLongOrNull(8) ?: 0L
+                val regular = header[156] == '0'.code.toByte() || header[156] == 0.toByte()
+                val output = if (regular && name in ModelConfig.FILES) FileOutputStream(file("$name.part")) else null
+                try {
+                    var left = size
+                    while (left > 0) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                        require(count > 0) { "Архив модели оборван" }
+                        output?.write(buffer, 0, count)
+                        left -= count
+                    }
+                } finally {
+                    output?.close()
+                }
+                var padding = (512 - size % 512) % 512
+                while (padding > 0) {
+                    val skipped = input.read(buffer, 0, padding.toInt())
+                    require(skipped > 0) { "Архив модели оборван" }
+                    padding -= skipped
                 }
             }
         }
+    }
+
+    private fun readFully(
+        input: java.io.InputStream,
+        into: ByteArray,
+    ): Boolean {
+        var done = 0
+        while (done < into.size) {
+            val count = input.read(into, done, into.size - done)
+            if (count <= 0) return false
+            done += count
+        }
+        return true
     }
 
     /** Tries each address in turn; the first (main) address's error is the one reported. */

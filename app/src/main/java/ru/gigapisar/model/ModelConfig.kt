@@ -2,31 +2,34 @@ package ru.gigapisar.model
 
 object ModelConfig {
     const val DIRECTORY_NAME = "gigaam"
-    const val MODEL_FILE_NAME = "v3_e2e_ctc.int8.onnx"
-    const val VOCAB_FILE_NAME = "v3_e2e_ctc_vocab.txt"
-    const val READY_FILE_NAME = ".ready"
 
-    // Our GitHub copy first (Hugging Face is often slow or blocked in Russia), then the original.
-    private const val GITHUB = "https://github.com/moznoazachem/giga-pisar-android/releases/download/model-v3/"
-    private const val HUGGING_FACE = "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main/"
+    // GigaAM v4 (RNN-T, int8): the same archive the desktop apps use.
+    const val ARCHIVE_URL =
+        "https://github.com/moznoazachem/giga-pisar-cli/releases/download/v1.1/gigaam-v4-onnx-int8.tar.gz"
+    const val ARCHIVE_SIZE = 171_505_977L
+    const val ARCHIVE_SHA256 =
+        "dfbb74697a53c9d30d5f2ac840352e7876f7dfdaa8d556bc9472a978ccb1b165"
 
-    val MODEL_URLS =
-        listOf(
-            GITHUB + MODEL_FILE_NAME,
-            "$HUGGING_FACE$MODEL_FILE_NAME?download=true",
+    const val ENCODER_FILE_NAME = "v4_rnnt_encoder.onnx"
+    const val ADVANCE_FILE_NAME = "v4_rnnt_advance.onnx"
+    const val TOKENIZER_FILE_NAME = "v4_rnnt_e2e_tokenizer.model"
+    const val CONFIG_FILE_NAME = "v4_rnnt.yaml"
+    const val READY_FILE_NAME = ".ready4"
+
+    /** What the archive must hold, with the exact size of each file. */
+    val FILES =
+        mapOf(
+            ENCODER_FILE_NAME to 240_476_065L,
+            ADVANCE_FILE_NAME to 12_753_376L,
+            TOKENIZER_FILE_NAME to 14_686L,
+            CONFIG_FILE_NAME to 1_786L,
         )
 
-    val VOCAB_URLS =
-        listOf(
-            GITHUB + VOCAB_FILE_NAME,
-            "$HUGGING_FACE$VOCAB_FILE_NAME?download=true",
-        )
-
-    const val EXPECTED_MODEL_SIZE = 224_893_347L
-    const val MODEL_SHA256 =
-        "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e"
-    const val VOCAB_SHA256 =
-        "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd"
-    const val VOCAB_SIZE = 257
-    const val BLANK_ID = 256
+    // GigaAM v3 (CTC), the model before 0.2.18. Never downloaded any more: it keeps
+    // dictation working after an update until v4 is on the phone, then it is deleted.
+    const val LEGACY_MODEL_FILE_NAME = "v3_e2e_ctc.int8.onnx"
+    const val LEGACY_VOCAB_FILE_NAME = "v3_e2e_ctc_vocab.txt"
+    const val LEGACY_READY_FILE_NAME = ".ready"
+    const val LEGACY_MODEL_SIZE = 224_893_347L
+    const val LEGACY_VOCAB_SIZE = 257
 }
