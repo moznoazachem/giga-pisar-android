@@ -52,6 +52,21 @@ internal fun FabSizeRow(
     onSet = onScale,
 )
 
+/** Size of the buttons after a dictation; a sample of them shows while the slider moves. */
+@Composable
+internal fun ChoicesSizeRow(
+    scale: Float,
+    onScale: (Float) -> Unit,
+) = FabSliderRow(
+    title = R.string.take_choices_size,
+    low = R.string.fab_size_smaller,
+    high = R.string.fab_size_bigger,
+    current = scale,
+    range = SettingsRepository.CHOICES_SCALE_MIN..SettingsRepository.CHOICES_SCALE_MAX,
+    preview = FabPreview.choicesScale,
+    onSet = onScale,
+)
+
 /** How dense the clear glass of the button is; the real button shows it while the slider moves. */
 @Composable
 internal fun FabOpacityRow(

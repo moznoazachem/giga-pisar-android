@@ -600,6 +600,42 @@ class OverlayManager(
     private var choicesPlace: ChoicesPlace? = null
     private var choicesPick: ((TakeChoicesView.Choice) -> Unit)? = null
 
+    /** The column on screen is the sample from the settings. */
+    var choicesSample = false
+        private set
+
+    /** Size of the buttons after a dictation, as set; a column that would not fit goes smaller. */
+    var choicesScale = 1f
+
+    /** Builds the column at the set size and measures it, enlarged only as far as the screen allows. */
+    private fun fillChoices(
+        view: TakeChoicesView,
+        list: List<TakeChoicesView.Choice>,
+        onPick: (TakeChoicesView.Choice) -> Unit,
+        maxWidth: Int,
+        maxHeight: Int,
+    ) {
+        fun measure(
+            mode: Int,
+            width: Int,
+            height: Int,
+        ) = view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(width, mode),
+            android.view.View.MeasureSpec.makeMeasureSpec(height, mode),
+        )
+        view.sizeFactor = choicesScale
+        view.setChoices(list, onPick)
+        if (choicesScale > 1f) {
+            measure(android.view.View.MeasureSpec.UNSPECIFIED, 0, 0)
+            val fit = minOf(maxWidth.toFloat() / view.measuredWidth, maxHeight.toFloat() / view.measuredHeight)
+            if (fit < 1f) {
+                view.sizeFactor = maxOf(1f, choicesScale * fit)
+                view.setChoices(list, onPick)
+            }
+        }
+        measure(android.view.View.MeasureSpec.AT_MOST, maxWidth, maxHeight)
+    }
+
     /** Whether the buttons after a dictation are on screen. */
     val choicesShown: Boolean get() = choices?.parent != null
 
@@ -612,6 +648,8 @@ class OverlayManager(
         onPick: (TakeChoicesView.Choice) -> Unit,
         onOutside: () -> Unit,
         onMoved: () -> Unit = {},
+        /** Only to look at, from the settings: touches go through it. */
+        sample: Boolean = false,
     ) {
         hideChoices()
         if (!attached || list.isEmpty()) return
@@ -621,11 +659,7 @@ class OverlayManager(
         val centerY = (params.y + size / 2).coerceIn(0, bounds.height)
         val right = centerX >= bounds.width / 2
         val view = TakeChoicesView(service, right, onOutside)
-        view.setChoices(list, onPick)
-        view.measure(
-            android.view.View.MeasureSpec.makeMeasureSpec(bounds.width, android.view.View.MeasureSpec.AT_MOST),
-            android.view.View.MeasureSpec.makeMeasureSpec(bounds.height, android.view.View.MeasureSpec.AT_MOST),
-        )
+        fillChoices(view, list, onPick, bounds.width, bounds.height)
         // A few pixels to spare: a window cut to the measured width may still break a label.
         val width = view.measuredWidth + (4 * density).roundToInt()
         val height = view.measuredHeight
@@ -657,7 +691,8 @@ class OverlayManager(
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                         WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        (if (sample) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
                     PixelFormat.TRANSLUCENT,
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
@@ -693,6 +728,7 @@ class OverlayManager(
         addWindow(view, layout)
         if (view.parent == null) return
         choices = view
+        choicesSample = sample
         choicesPlace = place
         choicesPick = onPick
         view.animate().alpha(1f).translationY(0f).setDuration(160).start()
@@ -710,12 +746,8 @@ class OverlayManager(
             hideChoices()
             return
         }
-        view.setChoices(list, pick)
         val bounds = getScreenBounds()
-        view.measure(
-            android.view.View.MeasureSpec.makeMeasureSpec(bounds.width, android.view.View.MeasureSpec.AT_MOST),
-            android.view.View.MeasureSpec.makeMeasureSpec(bounds.height, android.view.View.MeasureSpec.AT_MOST),
-        )
+        fillChoices(view, list, pick, bounds.width, bounds.height)
         val width = view.measuredWidth + (4 * density).roundToInt()
         val height = view.measuredHeight
         val layout = place.layout
@@ -748,6 +780,7 @@ class OverlayManager(
     fun hideChoices() {
         val view = choices ?: return
         choices = null
+        choicesSample = false
         choicesPlace = null
         choicesPick = null
         view.animate().cancel()

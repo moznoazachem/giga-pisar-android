@@ -157,6 +157,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /** The buttons after a dictation by the floating button (send, tidy, shorten, translate). */
     private var takeChoices = SettingsRepository.TakeChoices()
 
+    /** What the sample column in the settings shows while its size is picked. */
+    private var sampleChoices: List<TakeChoicesView.Choice> = emptyList()
+
     /** The recording under way was started by a tap on the floating button. */
     private var takeFromFab = false
 
@@ -315,8 +318,29 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 .takeChoices(this@GigaPisarAccessibilityService)
                 .collectLatest { choices ->
                     takeChoices = choices
+                    if (FabPreview.choicesScale.value == null) overlay.choicesScale = choices.scale
                     if (!choices.enabled) hideTakeChoices()
                 }
+        }
+
+        serviceScope.launch {
+            // While the slider of their size moves, a sample of the buttons shows by the floating one.
+            FabPreview.choicesScale.collectLatest { scale ->
+                if (scale != null) {
+                    overlay.choicesScale = scale
+                    if (recording) return@collectLatest
+                    if (overlay.choicesShown && overlay.choicesSample) {
+                        overlay.updateChoices(sampleChoices)
+                    } else {
+                        hideTakeChoices()
+                        sampleChoices = takeChoiceList(null, sample = true)
+                        overlay.showChoices(sampleChoices, onPick = {}, onOutside = {}, sample = true)
+                    }
+                } else if (overlay.choicesSample) {
+                    delay(FAB_PREVIEW_LINGER_MS)
+                    if (overlay.choicesSample) overlay.hideChoices()
+                }
+            }
         }
 
         serviceScope.launch {
@@ -670,7 +694,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         overlay.setButtonVisible(shouldShow)
         // The choices belong to the take in this field: gone with the button, or in another app.
-        if (overlay.choicesShown) {
+        // The sample from the settings belongs to no take.
+        if (overlay.choicesShown && !overlay.choicesSample) {
             val front = if (shouldShow) activePackage() else null
             if (!shouldShow || (front != null && front != takePackage)) hideTakeChoices()
         }
@@ -1696,7 +1721,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /**
      * The column of buttons next to the floating button after a dictation by it: "Send" and,
      * with the Brain set up, the edits it can make of the words as said. Each one is in the
-     * settings; an edit the dictation already went in with is left out.
+     * settings.
      */
     /** The settings the last take went in by: the floating button has its own text after a dictation. */
     private fun takeSettings(): SettingsRepository.BrainSettings = if (takeFromFab) brainSettings.forFab() else brainSettings
@@ -1718,20 +1743,27 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /**
      * The column top to bottom: it grows upward from the button, so "Send" is right by it at the
      * bottom and "Undo", once there is something to undo, just above.
+     * An edit made by a button leaves the column until undone. What the dictation itself went in
+     * with stays: otherwise "Tidy up" would come and go with the length of the dictation. Only a
+     * translation has nothing to add to a translated text, so it waits for "Undo".
      */
-    private fun takeChoiceList(take: Take?): List<TakeChoicesView.Choice> {
+    private fun takeChoiceList(
+        take: Take?,
+        sample: Boolean = false,
+    ): List<TakeChoicesView.Choice> {
         val choices = takeChoices
-        val brain = take != null && brainTarget(brainSettings) != null
-        val went = if (take != null && take.lower != take.original) takeSettings().lower else TakeEdit.NONE
+        val brain = (take != null || sample) && brainTarget(brainSettings) != null
+        val translated =
+            take != null && take.lowerLabel == R.string.brain_swapped_translated && take.steps.any { it.choiceId == CHOICE_AUTO }
         val list = mutableListOf<TakeChoicesView.Choice>()
         if (choices.send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
-        if (brain && choices.tidy && went != TakeEdit.TIDY) {
+        if (brain && choices.tidy) {
             list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
         }
-        if (brain && choices.shorten && went != TakeEdit.SHORTEN) {
+        if (brain && choices.shorten) {
             list += TakeChoicesView.Choice(CHOICE_SHORTEN, ui().getString(R.string.brain_style_short), R.drawable.ic_choice_shorten, false)
         }
-        if (brain && choices.translate && went != TakeEdit.TRANSLATE) {
+        if (brain && choices.translate && !translated) {
             list += TakeChoicesView.Choice(CHOICE_TRANSLATE, ui().getString(R.string.brain_style_translate), R.drawable.ic_choice_translate, false)
         }
         if (brain) {
