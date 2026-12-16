@@ -23,6 +23,7 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -871,6 +872,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         recording = true
         takeFromFab = fromFab
+        watchForLeaving()
         overlay.setLevelSource { audioRecorder.level }
         if (fromButton && fabGestures && overlay.canShowStrip) {
             // The strip next to the button shows the time and the way to cancel.
@@ -884,6 +886,68 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
         buzz()
     }
+
+    /** The app and the lock the recording began with, and how many checks in a row found it left. */
+    private var recordingPackage: String? = null
+    private var recordingLocked = false
+    private var recordingScreenOn = true
+    private var leftChecks = 0
+
+    /**
+     * A hands-free recording, often one begun by accident, must not go on after the person has
+     * left the app: there is no field for the text any more. Looked at on a timer, as leaving
+     * brings no event to rely on; twice in a row, so a window passing by does not count.
+     */
+    private val leavingCheck =
+        object : Runnable {
+            override fun run() {
+                if (!recording) return
+                leftChecks = if (overlay.handsFree && leftRecordingApp()) leftChecks + 1 else 0
+                if (leftChecks >= 2) {
+                    handleRecordingCancel()
+                    updateFocusedNode()
+                    notifyUser(ui().getString(R.string.take_canceled))
+                    return
+                }
+                mainHandler.postDelayed(this, LEAVING_CHECK_MS)
+            }
+        }
+
+    private fun watchForLeaving() {
+        mainHandler.removeCallbacks(leavingCheck)
+        // With the text going to the clipboard no app is needed: it may be dictated on the move.
+        if (insertionMode != InsertionMode.TEXT_FIELD) return
+        recordingPackage = frontApp()
+        recordingLocked = onLockScreen()
+        recordingScreenOn = screenOn()
+        leftChecks = 0
+        mainHandler.postDelayed(leavingCheck, LEAVING_CHECK_MS)
+    }
+
+    private fun leftRecordingApp(): Boolean {
+        // The screen stays on while recording: one switched off or locked is the person's own doing.
+        if (recordingScreenOn && !screenOn()) return true
+        // Android Auto keeps the phone "locked" under its apps: locked from the start is no sign
+        // of leaving.
+        if (onLockScreen() && !recordingLocked) return true
+        val front = frontApp() ?: return false
+        val from = recordingPackage
+        if (from == null) recordingPackage = front
+        return from != null && front != from
+    }
+
+    private fun screenOn(): Boolean = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+
+    /** The app in front; null when that is unknown or it is the notification shade or the keyboard. */
+    private fun frontApp(): String? =
+        try {
+            rootInActiveWindow
+                ?.takeIf { it.window?.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.packageName
+                ?.toString()
+        } catch (_: Exception) {
+            null
+        }
 
     /** A slide toward "cancel" or a tap on it: the recording is thrown away, nothing is inserted. */
     private fun handleRecordingCancel() {
@@ -1594,6 +1658,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(updateCheck)
+        mainHandler.removeCallbacks(leavingCheck)
         cancelVolumeKeyGesture()
         recording = false
 
@@ -2031,6 +2096,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         /** After a failed Brain edit the key gets at least this long for another try. */
         private const val SEND_KEY_RETRY_MS = 10_000L
+
+        /** How often a recording checks that the person is still in the app it began in. */
+        private const val LEAVING_CHECK_MS = 500L
 
         /** How long the size preview stays after the slider stops. */
         private const val FAB_PREVIEW_LINGER_MS = 1200L
