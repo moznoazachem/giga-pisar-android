@@ -32,6 +32,8 @@ class TakeChoicesView(
         val label: String,
         val icon: Int,
         val primary: Boolean,
+        /** The folded column: a small round button with three dots and no label. */
+        val compact: Boolean = false,
     )
 
     private val density = resources.displayMetrics.density
@@ -58,9 +60,11 @@ class TakeChoicesView(
     ) {
         removeAllViews()
         choices.forEachIndexed { index, choice ->
+            val view = if (choice.compact) dots(choice) { onPick(choice) } else chip(choice) { onPick(choice) }
             addView(
-                chip(choice) { onPick(choice) }.apply { tag = choice.id },
-                LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { if (index > 0) topMargin = dp(10) },
+                view.apply { tag = choice.id },
+                (if (choice.compact) LayoutParams(dp(36), dp(36)) else LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+                    .apply { if (index > 0) topMargin = dp(10) },
             )
         }
     }
@@ -227,6 +231,35 @@ class TakeChoicesView(
             return true
         }
         return super.onTouchEvent(event)
+    }
+
+    /** The folded column: three dots on a small circle. */
+    private fun dots(
+        choice: Choice,
+        onClick: () -> Unit,
+    ): View {
+        val dot =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(if (night) "#8AB4FF" else "#3D7CF7")
+            }
+        val step = 7.5f * density * sizeFactor
+        val radius = 2.4f * density * sizeFactor
+        return object : View(context) {
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                for (i in -1..1) canvas.drawCircle(width / 2f + i * step, height / 2f, radius, dot)
+            }
+        }.apply {
+            background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(if (night) "#EB2B2F36" else "#EBFFFFFF"))
+                }
+            elevation = dp(3).toFloat()
+            isClickable = true
+            isFocusable = false
+            contentDescription = choice.label
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun chip(

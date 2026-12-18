@@ -635,6 +635,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             pill.hide()
         }
 
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) dropChoicesOfSentTake()
+
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
@@ -1280,7 +1282,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             joined != null -> {
                 lastTake = joined
                 // "Undo" came with the take after the column went up.
-                if (joined.steps.isNotEmpty() && overlay.choicesShown) overlay.updateChoices(takeChoiceList(joined))
+                if (joined.steps.isNotEmpty() && overlay.choicesShown) refreshTakeChoices(joined)
             }
             attempt < JOIN_RETRIES && fieldLagging(take) ->
                 mainHandler.postDelayed({ joinLater(before, take, attempt + 1) }, JOIN_RETRY_MS)
@@ -1780,8 +1782,40 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private val hideChoicesRunnable =
         Runnable {
             // Not while the Brain works on a button of it: the answer comes back to the column.
-            if (brainJob?.isActive == true && overlay.choicesShown) scheduleChoicesHide() else hideTakeChoices()
+            when {
+                choicesFolded || !overlay.choicesShown -> Unit
+                brainJob?.isActive == true -> scheduleChoicesHide()
+                else -> foldTakeChoices()
+            }
         }
+
+    /** The column has folded into the small round button: a tap on it brings the buttons back. */
+    private var choicesFolded = false
+
+    /**
+     * Ten seconds are not enough to read a long text through: the column does not go away, it
+     * folds. It stays by the floating button until the take is done with (a new dictation, the
+     * message sent, another app or field).
+     */
+    private fun foldTakeChoices() {
+        choicesFolded = true
+        overlay.updateChoices(
+            listOf(TakeChoicesView.Choice(CHOICE_MORE, ui().getString(R.string.take_choices_more), 0, primary = false, compact = true)),
+        )
+    }
+
+    /** The column after a change to the take; folded, it stays folded. */
+    private fun refreshTakeChoices(take: Take?) {
+        if (!choicesFolded) overlay.updateChoices(takeChoiceList(take))
+    }
+
+    /** The message was sent by the app's own button: the field is empty, the take is gone. */
+    private fun dropChoicesOfSentTake() {
+        if (!overlay.choicesShown || overlay.choicesSample || brainJob?.isActive == true) return
+        val take = lastTake ?: return
+        // An unknown text (the field is gone for a moment, or the take went in by the keyboard) proves nothing.
+        if (inserter.currentText(take.insertion)?.isEmpty() == true) hideTakeChoices()
+    }
 
     /**
      * The column of buttons next to the floating button after a dictation by it: "Send" and,
@@ -1800,6 +1834,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         if (!takeChoices.enabled || insertionMode != InsertionMode.TEXT_FIELD) return
         val list = takeChoiceList(lastTake)
         if (list.isEmpty()) return
+        choicesFolded = false
         // A touch that misses the column leaves it be: it goes with a pick, a new take or the timer.
         overlay.showChoices(list, ::takeChoicePicked, onOutside = {}, onMoved = ::scheduleChoicesHide)
         scheduleChoicesHide()
@@ -1884,10 +1919,17 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     private fun hideTakeChoices() {
         mainHandler.removeCallbacks(hideChoicesRunnable)
+        choicesFolded = false
         if (::overlay.isInitialized) overlay.hideChoices()
     }
 
     private fun takeChoicePicked(choice: TakeChoicesView.Choice) {
+        if (choice.id == CHOICE_MORE) {
+            choicesFolded = false
+            overlay.updateChoices(takeChoiceList(lastTake))
+            scheduleChoicesHide()
+            return
+        }
         if (brainJob?.isActive == true) return
         scheduleChoicesHide()
         if (choice.id == CHOICE_UNDO) {
@@ -2088,6 +2130,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         private const val CHOICE_TIDY = "tidy"
         private const val CHOICE_CUSTOM = "custom:"
         private const val CHOICE_UNDO = "undo"
+        private const val CHOICE_MORE = "more"
 
         /** Not a button: the edit the Brain made of the dictation itself, for "Undo" to take back. */
         private const val CHOICE_AUTO = "auto"

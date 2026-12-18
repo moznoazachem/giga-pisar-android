@@ -297,7 +297,8 @@
     <string name="take_choice_send">Send</string>
     <string name="take_choices">Buttons after a dictation</string>
     <string name="take_choices_size">Size of the buttons after a dictation</string>
-    <string name="take_choices_hint">The text goes into the field, and Send, Tidy up, Shorten and Translate appear next to the button. They can be tapped one after another: Shorten after Translate shortens the translation. They go away after 10 seconds without a tap</string>
+    <string name="take_choices_hint">The text goes into the field, and Send, Tidy up, Shorten and Translate appear next to the button. They can be tapped one after another: Shorten after Translate shortens the translation. After 10 seconds without a tap they fold into a small circle with three dots: tap it and they are back</string>
+    <string name="take_choices_more">Show the buttons</string>
     <string name="take_choices_brain_note">Tidy up, Shorten, Translate and your own buttons work through the Brain. Without it only Send is left</string>
     <string name="brain_meant_title">Is this what you meant?</string>
     <string name="brain_meant_yes">Yes, save</string>
