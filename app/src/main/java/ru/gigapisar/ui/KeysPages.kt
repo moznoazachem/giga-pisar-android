@@ -202,7 +202,18 @@ internal fun LowerKeyPage(
             )
         }
     }
-    SettingsGroup(rows = rows, note = stringResource(R.string.lower_text_note))
+    // The floating button's column leaves out the edit the text already went in with: say so here.
+    val done =
+        when (lower.takeIf { fab }) {
+            TakeEdit.TIDY -> R.string.fab_text_done_tidy
+            TakeEdit.SHORTEN -> R.string.fab_text_done_short
+            TakeEdit.TRANSLATE -> R.string.fab_text_done_translate
+            else -> null
+        }
+    SettingsGroup(
+        rows = rows,
+        note = stringResource(R.string.lower_text_note) + (done?.let { "\n\n" + stringResource(it) } ?: ""),
+    )
     if (!ready) ConnectBrainRow(onOpenBrain)
 
     if (textField && keyEnabled && !fab) {

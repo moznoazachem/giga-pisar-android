@@ -1843,9 +1843,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /**
      * The column top to bottom: it grows upward from the button, so "Send" is right by it at the
      * bottom and "Undo", once there is something to undo, just above.
-     * An edit made by a button leaves the column until undone. What the dictation itself went in
-     * with stays: otherwise "Tidy up" would come and go with the length of the dictation. Only a
-     * translation has nothing to add to a translated text, so it waits for "Undo".
+     * An edit made by a button leaves the column until undone. So does the edit the dictation
+     * itself went in with: asked again, the Brain hands the same text back, and the button would
+     * only say "nothing to edit". It returns once "Undo" has put the words as said into the field.
      */
     private fun takeChoiceList(
         take: Take?,
@@ -1853,17 +1853,16 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     ): List<TakeChoicesView.Choice> {
         val choices = takeChoices
         val brain = (take != null || sample) && brainTarget(brainSettings) != null
-        val translated =
-            take != null && take.lowerLabel == R.string.brain_swapped_translated && take.steps.any { it.choiceId == CHOICE_AUTO }
+        val wentInAs = take?.lowerLabel?.takeIf { take.steps.any { step -> step.choiceId == CHOICE_AUTO } }
         val list = mutableListOf<TakeChoicesView.Choice>()
         if (choices.send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
-        if (brain && choices.tidy) {
+        if (brain && choices.tidy && wentInAs != R.string.brain_swapped_tidy) {
             list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
         }
-        if (brain && choices.shorten) {
+        if (brain && choices.shorten && wentInAs != R.string.brain_swapped_short) {
             list += TakeChoicesView.Choice(CHOICE_SHORTEN, ui().getString(R.string.brain_style_short), R.drawable.ic_choice_shorten, false)
         }
-        if (brain && choices.translate && !translated) {
+        if (brain && choices.translate && wentInAs != R.string.brain_swapped_translated) {
             list += TakeChoicesView.Choice(CHOICE_TRANSLATE, ui().getString(R.string.brain_style_translate), R.drawable.ic_choice_translate, false)
         }
         if (brain) {
