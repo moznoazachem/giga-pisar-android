@@ -1,11 +1,11 @@
 {
-  "version": "0.2.19",
-  "versionCode": 84,
-  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.19/GigaPisar.apk",
-  "sha256": "6ef7c9adfed02689dbe5080df0e2b99d8e88e0eab2d8b45dffe08a8bf5b93c19",
-  "size": 58335644,
+  "version": "0.2.20",
+  "versionCode": 89,
+  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.20/GigaPisar.apk",
+  "sha256": "2c3dfe22180496399288a78ab1cdac48b1641f7d61cb9887ab11f15ed7a86813",
+  "size": 58338728,
   "notes": {
-    "ru": "Новая модель распознавания GigaAM v4: понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины. Скорость та же. Скачать её можно с главного экрана, до тех пор работает прежняя. Новая стеклянная плавающая кнопка. После диктовки рядом с ней появляются кнопки «Отправить», «Причесать», «Сократить», «Перевести», «Отменить» и до трёх своих. Диктовки подряд в одно поле правятся как один текст. «Контекст»: расскажите Мозгу о себе и своих словах. Перевод звучит живее. Режим плавающей кнопки «в край» убран. В 0.2.19 исправлены ошибки, найденные после 0.2.18: выключенная нижняя кнопка громкости больше не записывает, «Отменить» есть у каждой диктовки подряд, случайное касание кнопки не рвёт серию диктовок.",
-    "en": "The new GigaAM v4 speech model: it understands English speech on par with large modern models and spells English words right in the middle of Russian speech. Russian is more accurate too, slang and work terms above all. The speed is the same. Download it from the main screen; the previous model works until then. A new glass floating button. After a dictation, buttons appear next to it: Send, Tidy up, Shorten, Translate, Undo and up to three of your own. Dictations in a row into one field are edited as one text. Context: tell the Brain about yourself and your words. Translation sounds more natural. The floating button's edge mode is gone. 0.2.19 fixes what was found after 0.2.18: a switched-off volume down no longer records, Undo is there for every dictation in a row, a stray tap on the button does not break a run of dictations."
+    "ru": "Кнопки после диктовки больше не пропадают через 10 секунд, а сворачиваются в маленький кружок с тремя точками: нажмите на него, и кнопки вернутся. Размер этих кнопок можно менять ползунком в настройках плавающей кнопки. «Причесать» правит решительнее: убирает «ну», «вот», «короче» и оговорки, разговорные формы заменяет обычными; смысл и ваши слова остаются. Если текст уже встал причёсанным, сокращённым или переведённым, кнопки этой правки рядом нет, она возвращается после «Отменить». Запись без рук отменяется, когда вы ушли из приложения или погасили экран. Правки называются одинаково во всех списках: «Причесать», «Сократить», «Перевести».",
+    "en": "The buttons after a dictation no longer vanish after 10 seconds: they fold into a small round button with three dots, tap it and they come back. Their size can be changed with a slider in the floating button's settings. Tidy up edits more firmly: it removes filler words and slips of the tongue and turns colloquial forms into plain ones; the meaning and your words stay. If the text already went in tidied, shortened or translated, the button for that edit is not shown; it returns after Undo. A hands-free recording is canceled when you leave the app or turn the screen off. The edits have the same names in every list: Tidy up, Shorten, Translate."
   }
 }
