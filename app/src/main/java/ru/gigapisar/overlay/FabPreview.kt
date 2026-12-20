@@ -13,6 +13,9 @@ object FabPreview {
     /** The settings page of the floating button is on screen: the button stays out to try. */
     val onPage = MutableStateFlow(false)
 
+    /** The same for the buttons after a dictation. */
+    val choicesScale = MutableStateFlow<Float?>(null)
+
     /** The same for the density of the glass. */
     val opacity = MutableStateFlow<Float?>(null)
 }

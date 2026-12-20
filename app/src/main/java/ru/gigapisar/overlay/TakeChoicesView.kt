@@ -32,9 +32,15 @@ class TakeChoicesView(
         val label: String,
         val icon: Int,
         val primary: Boolean,
+        /** The folded column: a small round button with three dots and no label. */
+        val compact: Boolean = false,
     )
 
     private val density = resources.displayMetrics.density
+
+    /** Size of the buttons relative to the original; takes effect with the next [setChoices]. */
+    var sizeFactor = 1f
+
     private val night =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
@@ -42,7 +48,7 @@ class TakeChoicesView(
         orientation = VERTICAL
         gravity = if (rightAligned) Gravity.END else Gravity.START
         // Room for the shadows around the buttons.
-        val pad = dp(10)
+        val pad = (10 * density).roundToInt()
         setPadding(pad, pad, pad, pad)
         clipToPadding = false
         clipChildren = false
@@ -54,9 +60,11 @@ class TakeChoicesView(
     ) {
         removeAllViews()
         choices.forEachIndexed { index, choice ->
+            val view = if (choice.compact) dots(choice) { onPick(choice) } else chip(choice) { onPick(choice) }
             addView(
-                chip(choice) { onPick(choice) }.apply { tag = choice.id },
-                LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)).apply { if (index > 0) topMargin = dp(10) },
+                view.apply { tag = choice.id },
+                (if (choice.compact) LayoutParams(dp(36), dp(36)) else LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+                    .apply { if (index > 0) topMargin = dp(10) },
             )
         }
     }
@@ -91,7 +99,7 @@ class TakeChoicesView(
             if (working && child is TextView) {
                 val icon = child.compoundDrawables[0]
                 // The icon's own colour: white on "Send", the accent on the rest.
-                val spinner = Spinner(iconColorOf(child), dp(20), density)
+                val spinner = Spinner(iconColorOf(child), dp(20), density * sizeFactor)
                 child.setCompoundDrawables(spinner, null, null, null)
                 spinner.start(child)
                 spinning = child to icon
@@ -225,6 +233,35 @@ class TakeChoicesView(
         return super.onTouchEvent(event)
     }
 
+    /** The folded column: three dots on a small circle. */
+    private fun dots(
+        choice: Choice,
+        onClick: () -> Unit,
+    ): View {
+        val dot =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(if (night) "#8AB4FF" else "#3D7CF7")
+            }
+        val step = 7.5f * density * sizeFactor
+        val radius = 2.4f * density * sizeFactor
+        return object : View(context) {
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                for (i in -1..1) canvas.drawCircle(width / 2f + i * step, height / 2f, radius, dot)
+            }
+        }.apply {
+            background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(if (night) "#EB2B2F36" else "#EBFFFFFF"))
+                }
+            elevation = dp(3).toFloat()
+            isClickable = true
+            isFocusable = false
+            contentDescription = choice.label
+            setOnClickListener { onClick() }
+        }
+    }
+
     private fun chip(
         choice: Choice,
         onClick: () -> Unit,
@@ -235,7 +272,7 @@ class TakeChoicesView(
         val iconTint = if (choice.primary) Color.WHITE else if (night) Color.parseColor("#8AB4FF") else accent
         return TextView(context).apply {
             text = choice.label
-            textSize = 15f
+            textSize = 15f * sizeFactor
             // One line, never broken or hyphenated: the window is as wide as the longest label.
             isSingleLine = true
             maxLines = 1
@@ -273,5 +310,5 @@ class TakeChoicesView(
         }
     }
 
-    private fun dp(value: Int): Int = (value * density).roundToInt()
+    private fun dp(value: Int): Int = (value * density * sizeFactor).roundToInt()
 }

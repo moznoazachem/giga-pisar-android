@@ -600,6 +600,10 @@ private fun TakeChoicesGroups() {
             )
         }
     }
+    if (all) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Group { row { ChoicesSizeRow(scale = now.scale, onScale = { save(now.copy(scale = it)) }) } }
+    }
     if (pickingLanguage) {
         TranslateLanguageDialog(
             language = now.language ?: brainLanguage ?: "",

@@ -91,6 +91,8 @@ object SettingsRepository {
     private val fabScaleKey =
         floatPreferencesKey("fab_scale")
 
+    private val takeChoicesScaleKey = floatPreferencesKey("take_choices_scale")
+
     private val fabHiddenAppsKey =
         stringSetPreferencesKey("fab_hidden_apps")
 
@@ -286,7 +288,12 @@ object SettingsRepository {
         val custom: List<CustomChoice> = emptyList(),
         /** What "Translate" in the column translates into; null: the language of volume down. */
         val language: String? = null,
+        /** Size of the buttons relative to the original, [CHOICES_SCALE_MIN]..[CHOICES_SCALE_MAX]. */
+        val scale: Float = 1f,
     )
+
+    const val CHOICES_SCALE_MIN = 0.8f
+    const val CHOICES_SCALE_MAX = 1.5f
 
     data class CustomChoice(
         val name: String,
@@ -331,6 +338,7 @@ object SettingsRepository {
                 translate = preferences[takeChoiceTranslateKey] ?: true,
                 custom = customChoicesFrom(preferences[takeCustomChoicesKey]),
                 language = preferences[takeChoiceLanguageKey]?.trim()?.takeIf { it.isNotEmpty() },
+                scale = (preferences[takeChoicesScaleKey] ?: 1f).coerceIn(CHOICES_SCALE_MIN, CHOICES_SCALE_MAX),
             )
         }
 
@@ -346,6 +354,7 @@ object SettingsRepository {
             it[takeChoiceTranslateKey] = choices.translate
             it[takeCustomChoicesKey] = customChoicesTo(choices.custom)
             choices.language?.let { language -> it[takeChoiceLanguageKey] = language }
+            it[takeChoicesScaleKey] = choices.scale.coerceIn(CHOICES_SCALE_MIN, CHOICES_SCALE_MAX)
         }
     }
 

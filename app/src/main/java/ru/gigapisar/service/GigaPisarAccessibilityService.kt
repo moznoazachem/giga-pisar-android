@@ -23,6 +23,7 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -156,6 +157,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** The buttons after a dictation by the floating button (send, tidy, shorten, translate). */
     private var takeChoices = SettingsRepository.TakeChoices()
+
+    /** What the sample column in the settings shows while its size is picked. */
+    private var sampleChoices: List<TakeChoicesView.Choice> = emptyList()
 
     /** The recording under way was started by a tap on the floating button. */
     private var takeFromFab = false
@@ -315,8 +319,29 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 .takeChoices(this@GigaPisarAccessibilityService)
                 .collectLatest { choices ->
                     takeChoices = choices
+                    if (FabPreview.choicesScale.value == null) overlay.choicesScale = choices.scale
                     if (!choices.enabled) hideTakeChoices()
                 }
+        }
+
+        serviceScope.launch {
+            // While the slider of their size moves, a sample of the buttons shows by the floating one.
+            FabPreview.choicesScale.collectLatest { scale ->
+                if (scale != null) {
+                    overlay.choicesScale = scale
+                    if (recording) return@collectLatest
+                    if (overlay.choicesShown && overlay.choicesSample) {
+                        overlay.updateChoices(sampleChoices)
+                    } else {
+                        hideTakeChoices()
+                        sampleChoices = takeChoiceList(null, sample = true)
+                        overlay.showChoices(sampleChoices, onPick = {}, onOutside = {}, sample = true)
+                    }
+                } else if (overlay.choicesSample) {
+                    delay(FAB_PREVIEW_LINGER_MS)
+                    if (overlay.choicesSample) overlay.hideChoices()
+                }
+            }
         }
 
         serviceScope.launch {
@@ -610,6 +635,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             pill.hide()
         }
 
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) dropChoicesOfSentTake()
+
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
@@ -670,7 +697,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         overlay.setButtonVisible(shouldShow)
         // The choices belong to the take in this field: gone with the button, or in another app.
-        if (overlay.choicesShown) {
+        // The sample from the settings belongs to no take.
+        if (overlay.choicesShown && !overlay.choicesSample) {
             val front = if (shouldShow) activePackage() else null
             if (!shouldShow || (front != null && front != takePackage)) hideTakeChoices()
         }
@@ -846,6 +874,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         recording = true
         takeFromFab = fromFab
+        watchForLeaving()
         overlay.setLevelSource { audioRecorder.level }
         if (fromButton && fabGestures && overlay.canShowStrip) {
             // The strip next to the button shows the time and the way to cancel.
@@ -859,6 +888,68 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
         buzz()
     }
+
+    /** The app and the lock the recording began with, and how many checks in a row found it left. */
+    private var recordingPackage: String? = null
+    private var recordingLocked = false
+    private var recordingScreenOn = true
+    private var leftChecks = 0
+
+    /**
+     * A hands-free recording, often one begun by accident, must not go on after the person has
+     * left the app: there is no field for the text any more. Looked at on a timer, as leaving
+     * brings no event to rely on; twice in a row, so a window passing by does not count.
+     */
+    private val leavingCheck =
+        object : Runnable {
+            override fun run() {
+                if (!recording) return
+                leftChecks = if (overlay.handsFree && leftRecordingApp()) leftChecks + 1 else 0
+                if (leftChecks >= 2) {
+                    handleRecordingCancel()
+                    updateFocusedNode()
+                    notifyUser(ui().getString(R.string.take_canceled))
+                    return
+                }
+                mainHandler.postDelayed(this, LEAVING_CHECK_MS)
+            }
+        }
+
+    private fun watchForLeaving() {
+        mainHandler.removeCallbacks(leavingCheck)
+        // With the text going to the clipboard no app is needed: it may be dictated on the move.
+        if (insertionMode != InsertionMode.TEXT_FIELD) return
+        recordingPackage = frontApp()
+        recordingLocked = onLockScreen()
+        recordingScreenOn = screenOn()
+        leftChecks = 0
+        mainHandler.postDelayed(leavingCheck, LEAVING_CHECK_MS)
+    }
+
+    private fun leftRecordingApp(): Boolean {
+        // The screen stays on while recording: one switched off or locked is the person's own doing.
+        if (recordingScreenOn && !screenOn()) return true
+        // Android Auto keeps the phone "locked" under its apps: locked from the start is no sign
+        // of leaving.
+        if (onLockScreen() && !recordingLocked) return true
+        val front = frontApp() ?: return false
+        val from = recordingPackage
+        if (from == null) recordingPackage = front
+        return from != null && front != from
+    }
+
+    private fun screenOn(): Boolean = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+
+    /** The app in front; null when that is unknown or it is the notification shade or the keyboard. */
+    private fun frontApp(): String? =
+        try {
+            rootInActiveWindow
+                ?.takeIf { it.window?.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.packageName
+                ?.toString()
+        } catch (_: Exception) {
+            null
+        }
 
     /** A slide toward "cancel" or a tap on it: the recording is thrown away, nothing is inserted. */
     private fun handleRecordingCancel() {
@@ -1191,7 +1282,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             joined != null -> {
                 lastTake = joined
                 // "Undo" came with the take after the column went up.
-                if (joined.steps.isNotEmpty() && overlay.choicesShown) overlay.updateChoices(takeChoiceList(joined))
+                if (joined.steps.isNotEmpty() && overlay.choicesShown) refreshTakeChoices(joined)
             }
             attempt < JOIN_RETRIES && fieldLagging(take) ->
                 mainHandler.postDelayed({ joinLater(before, take, attempt + 1) }, JOIN_RETRY_MS)
@@ -1569,6 +1660,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(updateCheck)
+        mainHandler.removeCallbacks(leavingCheck)
         cancelVolumeKeyGesture()
         recording = false
 
@@ -1690,13 +1782,45 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private val hideChoicesRunnable =
         Runnable {
             // Not while the Brain works on a button of it: the answer comes back to the column.
-            if (brainJob?.isActive == true && overlay.choicesShown) scheduleChoicesHide() else hideTakeChoices()
+            when {
+                choicesFolded || !overlay.choicesShown -> Unit
+                brainJob?.isActive == true -> scheduleChoicesHide()
+                else -> foldTakeChoices()
+            }
         }
+
+    /** The column has folded into the small round button: a tap on it brings the buttons back. */
+    private var choicesFolded = false
+
+    /**
+     * Ten seconds are not enough to read a long text through: the column does not go away, it
+     * folds. It stays by the floating button until the take is done with (a new dictation, the
+     * message sent, another app or field).
+     */
+    private fun foldTakeChoices() {
+        choicesFolded = true
+        overlay.updateChoices(
+            listOf(TakeChoicesView.Choice(CHOICE_MORE, ui().getString(R.string.take_choices_more), 0, primary = false, compact = true)),
+        )
+    }
+
+    /** The column after a change to the take; folded, it stays folded. */
+    private fun refreshTakeChoices(take: Take?) {
+        if (!choicesFolded) overlay.updateChoices(takeChoiceList(take))
+    }
+
+    /** The message was sent by the app's own button: the field is empty, the take is gone. */
+    private fun dropChoicesOfSentTake() {
+        if (!overlay.choicesShown || overlay.choicesSample || brainJob?.isActive == true) return
+        val take = lastTake ?: return
+        // An unknown text (the field is gone for a moment, or the take went in by the keyboard) proves nothing.
+        if (inserter.currentText(take.insertion)?.isEmpty() == true) hideTakeChoices()
+    }
 
     /**
      * The column of buttons next to the floating button after a dictation by it: "Send" and,
      * with the Brain set up, the edits it can make of the words as said. Each one is in the
-     * settings; an edit the dictation already went in with is left out.
+     * settings.
      */
     /** The settings the last take went in by: the floating button has its own text after a dictation. */
     private fun takeSettings(): SettingsRepository.BrainSettings = if (takeFromFab) brainSettings.forFab() else brainSettings
@@ -1710,6 +1834,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         if (!takeChoices.enabled || insertionMode != InsertionMode.TEXT_FIELD) return
         val list = takeChoiceList(lastTake)
         if (list.isEmpty()) return
+        choicesFolded = false
         // A touch that misses the column leaves it be: it goes with a pick, a new take or the timer.
         overlay.showChoices(list, ::takeChoicePicked, onOutside = {}, onMoved = ::scheduleChoicesHide)
         scheduleChoicesHide()
@@ -1718,20 +1843,26 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /**
      * The column top to bottom: it grows upward from the button, so "Send" is right by it at the
      * bottom and "Undo", once there is something to undo, just above.
+     * An edit made by a button leaves the column until undone. So does the edit the dictation
+     * itself went in with: asked again, the Brain hands the same text back, and the button would
+     * only say "nothing to edit". It returns once "Undo" has put the words as said into the field.
      */
-    private fun takeChoiceList(take: Take?): List<TakeChoicesView.Choice> {
+    private fun takeChoiceList(
+        take: Take?,
+        sample: Boolean = false,
+    ): List<TakeChoicesView.Choice> {
         val choices = takeChoices
-        val brain = take != null && brainTarget(brainSettings) != null
-        val went = if (take != null && take.lower != take.original) takeSettings().lower else TakeEdit.NONE
+        val brain = (take != null || sample) && brainTarget(brainSettings) != null
+        val wentInAs = take?.lowerLabel?.takeIf { take.steps.any { step -> step.choiceId == CHOICE_AUTO } }
         val list = mutableListOf<TakeChoicesView.Choice>()
         if (choices.send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
-        if (brain && choices.tidy && went != TakeEdit.TIDY) {
+        if (brain && choices.tidy && wentInAs != R.string.brain_swapped_tidy) {
             list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
         }
-        if (brain && choices.shorten && went != TakeEdit.SHORTEN) {
+        if (brain && choices.shorten && wentInAs != R.string.brain_swapped_short) {
             list += TakeChoicesView.Choice(CHOICE_SHORTEN, ui().getString(R.string.brain_style_short), R.drawable.ic_choice_shorten, false)
         }
-        if (brain && choices.translate && went != TakeEdit.TRANSLATE) {
+        if (brain && choices.translate && wentInAs != R.string.brain_swapped_translated) {
             list += TakeChoicesView.Choice(CHOICE_TRANSLATE, ui().getString(R.string.brain_style_translate), R.drawable.ic_choice_translate, false)
         }
         if (brain) {
@@ -1787,10 +1918,17 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     private fun hideTakeChoices() {
         mainHandler.removeCallbacks(hideChoicesRunnable)
+        choicesFolded = false
         if (::overlay.isInitialized) overlay.hideChoices()
     }
 
     private fun takeChoicePicked(choice: TakeChoicesView.Choice) {
+        if (choice.id == CHOICE_MORE) {
+            choicesFolded = false
+            overlay.updateChoices(takeChoiceList(lastTake))
+            scheduleChoicesHide()
+            return
+        }
         if (brainJob?.isActive == true) return
         scheduleChoicesHide()
         if (choice.id == CHOICE_UNDO) {
@@ -1991,6 +2129,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         private const val CHOICE_TIDY = "tidy"
         private const val CHOICE_CUSTOM = "custom:"
         private const val CHOICE_UNDO = "undo"
+        private const val CHOICE_MORE = "more"
 
         /** Not a button: the edit the Brain made of the dictation itself, for "Undo" to take back. */
         private const val CHOICE_AUTO = "auto"
@@ -1999,6 +2138,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         /** After a failed Brain edit the key gets at least this long for another try. */
         private const val SEND_KEY_RETRY_MS = 10_000L
+
+        /** How often a recording checks that the person is still in the app it began in. */
+        private const val LEAVING_CHECK_MS = 500L
 
         /** How long the size preview stays after the slider stops. */
         private const val FAB_PREVIEW_LINGER_MS = 1200L
