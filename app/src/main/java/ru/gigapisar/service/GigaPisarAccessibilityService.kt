@@ -2,6 +2,7 @@ package ru.gigapisar.service
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import android.os.VibratorManager
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -553,8 +555,35 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             emptyList()
         }
 
-    /** A call is on or something is playing. */
-    private fun soundIsPlaying(): Boolean = inCall() || audioManager.isMusicActive || activeUsages().any { it in PLAYBACK_USAGES }
+    /**
+     * A call is on or something is playing. With a screen reader on only players that name what
+     * they play count: Jieshuo keeps a player of its own going all the while the screen is on,
+     * without saying what it plays, and Android counts such a player as music — so the keys
+     * would never record at all. Their speech normally goes out as accessibility sound, which
+     * does not count either.
+     */
+    private fun soundIsPlaying(): Boolean {
+        if (inCall()) return true
+        val usages = activeUsages()
+        return if (screenReaderOn()) {
+            usages.any { it in NAMED_PLAYBACK_USAGES }
+        } else {
+            audioManager.isMusicActive || usages.any { it in PLAYBACK_USAGES }
+        }
+    }
+
+    /** TalkBack, Jieshuo or another screen reader is on. */
+    private fun screenReaderOn(): Boolean =
+        try {
+            val manager = getSystemService(AccessibilityManager::class.java)
+            manager != null &&
+                (
+                    manager.isTouchExplorationEnabled ||
+                        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).isNotEmpty()
+                )
+        } catch (_: Exception) {
+            false
+        }
 
     /**
      * A car, a speaker or headphones are connected, by Bluetooth or by wire. Android does not
@@ -1967,13 +1996,15 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 AudioDeviceInfo.TYPE_DOCK,
             )
 
-        private val PLAYBACK_USAGES =
+        /** Players that say what they play: a screen reader's own players do not look like these. */
+        private val NAMED_PLAYBACK_USAGES =
             setOf(
                 AudioAttributes.USAGE_MEDIA,
                 AudioAttributes.USAGE_GAME,
                 AudioAttributes.USAGE_VOICE_COMMUNICATION,
-                AudioAttributes.USAGE_UNKNOWN,
             )
+
+        private val PLAYBACK_USAGES = NAMED_PLAYBACK_USAGES + AudioAttributes.USAGE_UNKNOWN
 
         /** How long a short press waits for a second one: within it the pair means "record hands-free". */
         private const val VOLUME_DOUBLE_TAP_WINDOW_MS = 400L
