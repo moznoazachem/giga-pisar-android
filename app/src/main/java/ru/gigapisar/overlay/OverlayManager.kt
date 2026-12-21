@@ -668,6 +668,7 @@ class OverlayManager(
         val gap = (2 * density).roundToInt()
         val above = centerY - radius - gap - height
         val upward = above >= statusBarHeight()
+        view.foldPointsDown = upward
         val maxX = maxOf(0, bounds.width - width)
         val maxY = maxOf(0, bounds.height - height)
         // The usual place, by the button; the column then goes where it was last moved to,

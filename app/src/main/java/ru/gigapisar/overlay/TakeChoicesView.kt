@@ -34,12 +34,21 @@ class TakeChoicesView(
         val primary: Boolean,
         /** The folded column: a small round button with three dots and no label. */
         val compact: Boolean = false,
+        /** A small round button with an arrow toward the floating button: it folds the column. */
+        val fold: Boolean = false,
     )
 
     private val density = resources.displayMetrics.density
 
     /** Size of the buttons relative to the original; takes effect with the next [setChoices]. */
     var sizeFactor = 1f
+
+    /** The column is above the floating button: the fold arrow points down to it, else up. */
+    var foldPointsDown = true
+        set(value) {
+            field = value
+            for (i in 0 until childCount) getChildAt(i).invalidate()
+        }
 
     private val night =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -60,10 +69,11 @@ class TakeChoicesView(
     ) {
         removeAllViews()
         choices.forEachIndexed { index, choice ->
-            val view = if (choice.compact) dots(choice) { onPick(choice) } else chip(choice) { onPick(choice) }
+            val round = choice.compact || choice.fold
+            val view = if (round) roundButton(choice) { onPick(choice) } else chip(choice) { onPick(choice) }
             addView(
                 view.apply { tag = choice.id },
-                (if (choice.compact) LayoutParams(dp(36), dp(36)) else LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+                (if (round) LayoutParams(dp(36), dp(36)) else LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
                     .apply { if (index > 0) topMargin = dp(10) },
             )
         }
@@ -233,20 +243,41 @@ class TakeChoicesView(
         return super.onTouchEvent(event)
     }
 
-    /** The folded column: three dots on a small circle. */
-    private fun dots(
+    /** A small circle: three dots (the folded column) or an arrow (fold it). */
+    private fun roundButton(
         choice: Choice,
         onClick: () -> Unit,
     ): View {
-        val dot =
+        val ink = Color.parseColor(if (night) "#8AB4FF" else "#3D7CF7")
+        val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ink }
+        val line =
             android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor(if (night) "#8AB4FF" else "#3D7CF7")
+                color = ink
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = 2.4f * density * sizeFactor
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
             }
         val step = 7.5f * density * sizeFactor
         val radius = 2.4f * density * sizeFactor
+        val arm = 6.5f * density * sizeFactor
+        val rise = 3.5f * density * sizeFactor
+        val arrow = android.graphics.Path()
         return object : View(context) {
             override fun onDraw(canvas: android.graphics.Canvas) {
-                for (i in -1..1) canvas.drawCircle(width / 2f + i * step, height / 2f, radius, dot)
+                val cx = width / 2f
+                val cy = height / 2f
+                if (!choice.fold) {
+                    for (i in -1..1) canvas.drawCircle(cx + i * step, cy, radius, dot)
+                    return
+                }
+                // A chevron toward the floating button: the way the column goes when it folds.
+                val tip = if (foldPointsDown) rise else -rise
+                arrow.reset()
+                arrow.moveTo(cx - arm, cy - tip)
+                arrow.lineTo(cx, cy + tip)
+                arrow.lineTo(cx + arm, cy - tip)
+                canvas.drawPath(arrow, line)
             }
         }.apply {
             background =

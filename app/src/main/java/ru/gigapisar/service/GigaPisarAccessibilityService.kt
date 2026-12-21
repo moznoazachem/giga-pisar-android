@@ -1903,6 +1903,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         if (take != null && take.steps.isNotEmpty()) {
             list.add(if (choices.send) 1 else 0, TakeChoicesView.Choice(CHOICE_UNDO, ui().getString(R.string.take_choice_undo), R.drawable.ic_choice_undo, false))
         }
+        if (list.isEmpty()) return list
+        // Folding by hand, at the far end from "Send" when the column is above the button, so a
+        // finger aimed at the fold does not send the message.
+        list += TakeChoicesView.Choice(CHOICE_FOLD, ui().getString(R.string.take_choices_fold), 0, primary = false, fold = true)
         return list.reversed()
     }
 
@@ -1956,6 +1960,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             choicesFolded = false
             overlay.updateChoices(takeChoiceList(lastTake))
             scheduleChoicesHide()
+            return
+        }
+        if (choice.id == CHOICE_FOLD) {
+            mainHandler.removeCallbacks(hideChoicesRunnable)
+            foldTakeChoices()
             return
         }
         if (brainJob?.isActive == true) return
@@ -2161,6 +2170,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         private const val CHOICE_CUSTOM = "custom:"
         private const val CHOICE_UNDO = "undo"
         private const val CHOICE_MORE = "more"
+        private const val CHOICE_FOLD = "fold"
 
         /** Not a button: the edit the Brain made of the dictation itself, for "Undo" to take back. */
         private const val CHOICE_AUTO = "auto"
