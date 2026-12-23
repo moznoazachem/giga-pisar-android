@@ -8,6 +8,8 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import ru.gigapisar.audio.AudioRecorder
+import ru.gigapisar.brain.BrainProviders
+import ru.gigapisar.brain.KeyVault
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -19,6 +21,8 @@ import java.nio.ByteOrder
  *
  *   call("status")                         -> ready: Boolean, api: Int
  *   call("transcribe", extras{pcm: pipe})  -> text: String | error: String
+ *   call("brain_has", extras{provider})    -> has: Boolean
+ *   call("brain_key", extras{provider})    -> key: String?
  * The pipe carries raw PCM: 16 kHz, mono, 16 bit, little endian.
  */
 class SpeechProvider : ContentProvider() {
@@ -38,8 +42,19 @@ class SpeechProvider : ContentProvider() {
                     putInt("api", API)
                 }
             "transcribe" -> transcribe(extras)
+            // The key of a cloud Brain service, so that it is not typed twice. The other app
+            // asks whether there is one, and takes it only when its user presses a button.
+            "brain_has" -> Bundle().apply { putBoolean("has", brainKey(extras) != null) }
+            "brain_key" -> Bundle().apply { putString("key", brainKey(extras)) }
             else -> null
         }
+    }
+
+    /** Only the services Pisar itself knows, and never a local or a custom one: those have no key to lend. */
+    private fun brainKey(extras: Bundle?): String? {
+        val id = extras?.getString("provider") ?: return null
+        val provider = BrainProviders.all.firstOrNull { it.id == id && !it.local && !it.custom } ?: return null
+        return KeyVault.load(context!!, provider.id)?.takeIf { it.isNotBlank() }
     }
 
     private fun transcribe(extras: Bundle?): Bundle {
