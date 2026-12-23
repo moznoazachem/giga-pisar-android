@@ -19,6 +19,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Vahter, our assistant: Pisar takes the speech model from it when it was installed first. -->
+        <package android:name="ru.poneslas.vahter" />
+        <package android:name="ru.poneslas.vahter.dev" />
     </queries>
 
     <application
@@ -60,6 +63,13 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- Speech recognition for our other apps. Open to the system, but every call checks the
+             caller's signature (share/Trust.kt): strangers get a SecurityException. -->
+        <provider
+            android:name=".share.SpeechProvider"
+            android:authorities="${applicationId}.speech"
+            android:exported="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

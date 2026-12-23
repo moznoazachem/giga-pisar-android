@@ -58,6 +58,7 @@ import ru.gigapisar.settings.InsertionMode
 import ru.gigapisar.settings.TakeEdit
 import ru.gigapisar.settings.UpperKey
 import ru.gigapisar.settings.SettingsRepository
+import ru.gigapisar.share.SharedSpeech
 import ru.gigapisar.speech.GigaAmOnnxRecognizer
 import ru.gigapisar.text.Dashes
 import ru.gigapisar.text.Hesitations
@@ -189,14 +190,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
 
-        modelManager =
-            ModelManager(this)
-
-        recognizer =
-            GigaAmOnnxRecognizer(
-                this,
-                modelManager,
-            )
+        // Shared with the speech Pisar lends to our other apps: one loaded model in the process.
+        modelManager = SharedSpeech.manager(this)
+        recognizer = SharedSpeech.recognizer(this)
+        SharedSpeech.serviceAlive = true
 
         inserter =
             TextInserter(this)
@@ -426,6 +423,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
         // No text field open (or only the lock screen's PIN): ordinary volume keys.
         if (!volumeKeyAllowed()) {
+            return false
+        }
+        if (inSiblingApp()) {
             return false
         }
         // The phone itself sounds, through its speaker or the earpiece: the keys are the
@@ -742,16 +742,26 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** The app on screen is one where the user chose to hide the floating button. */
     private fun hiddenInCurrentApp(): Boolean {
+        if (inSiblingApp()) return true
         if (fabHiddenApps.isEmpty()) return false
-        val pkg =
-            focusedNode?.packageName?.toString()
-                ?: try {
-                    rootInActiveWindow?.packageName?.toString()
-                } catch (_: Exception) {
-                    null
-                }
+        val pkg = currentPackage()
         return pkg != null && pkg in fabHiddenApps
     }
+
+    private fun currentPackage(): String? =
+        focusedNode?.packageName?.toString()
+            ?: try {
+                rootInActiveWindow?.packageName?.toString()
+            } catch (_: Exception) {
+                null
+            }
+
+    /**
+     * Vahter, our assistant, is in front: it listens with its own microphone button (and asks
+     * Pisar for the text), so Pisar shows no button over its field and leaves the volume keys
+     * alone. Two recorders must never fight for one microphone.
+     */
+    private fun inSiblingApp(): Boolean = currentPackage() in SIBLING_APPS
 
     private fun findFocusedEditable(event: AccessibilityEvent? = null): AccessibilityNodeInfo? {
         val eventSource = event?.source
@@ -1702,7 +1712,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         overlay.remove()
 
-        recognizer.close()
+        SharedSpeech.serviceGone()
 
         serviceScope.cancel()
 
@@ -2112,6 +2122,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        /** Our own apps with a microphone of their own: Vahter and its debug build. */
+        private val SIBLING_APPS = setOf("ru.poneslas.vahter", "ru.poneslas.vahter.dev")
+
         // An ordinary tap lasts 100-200 ms; recording starts only on a deliberate hold.
         private const val VOLUME_RECORDING_HOLD_DELAY_MS = 350L
 

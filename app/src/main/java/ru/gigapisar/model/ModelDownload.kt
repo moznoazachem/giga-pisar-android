@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import ru.gigapisar.R
+import ru.gigapisar.share.ModelAdoption
 
 /**
  * The model download, kept out of the screen that started it: turning the phone recreates
@@ -18,17 +19,34 @@ object ModelDownload {
     sealed interface State {
         data object Idle : State
 
-        data class Running(val percent: Int) : State
+        data class Running(
+            val percent: Int,
+        ) : State
 
         data object Done : State
 
-        data class Failed(val reason: String) : State
+        data class Failed(
+            val reason: String,
+        ) : State
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
     private var job: Job? = null
+
+    /**
+     * Pisar has no model, a trusted app on the phone does: take it without asking, it costs
+     * no traffic. Called when the app opens.
+     */
+    fun adoptIfPossible(context: Context) {
+        if (job?.isActive == true) return
+        val app = context.applicationContext
+        scope.launch {
+            if (ModelManager(app).isNewInstalled() || ModelAdoption.donor(app) == null) return@launch
+            start(app)
+        }
+    }
 
     /** Starts the download unless one is already running. */
     fun start(context: Context) {
@@ -40,7 +58,18 @@ object ModelDownload {
                 val manager = ModelManager(app)
                 _state.value =
                     try {
-                        manager.download { value -> _state.value = State.Running(value) }
+                        // Vahter already has the model on this phone: copy it, no download.
+                        val donor = ModelAdoption.donor(app)
+                        val adopted =
+                            donor != null &&
+                                runCatching {
+                                    ModelAdoption.adopt(
+                                        app,
+                                        manager,
+                                        donor,
+                                    ) { value -> _state.value = State.Running(value) }
+                                }.isSuccess
+                        if (!adopted) manager.download { value -> _state.value = State.Running(value) }
                         if (!manager.isNewInstalled()) {
                             State.Failed(app.getString(R.string.model_verification_failed))
                         } else {

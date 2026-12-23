@@ -20,6 +20,9 @@ class MainActivity : ComponentActivity() {
         // Status bar icons follow the phone theme: dark on the light screen, light on the dark one.
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Vahter on this phone already has the speech model: take it instead of downloading.
+        ru.gigapisar.model.ModelDownload
+            .adoptIfPossible(this)
         setContent {
             MainScreen(this)
         }

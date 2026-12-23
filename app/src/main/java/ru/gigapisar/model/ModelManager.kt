@@ -85,12 +85,7 @@ class ModelManager(
                     val part = file("$name.part")
                     require(part.length() == size) { "Неверный размер файла $name: ${part.length()}" }
                 }
-                ModelConfig.FILES.keys.forEach { name -> moveFile(file("$name.part"), file(name)) }
-                ready.writeText("ok")
-                newInstalledCached = true
-                file(ModelConfig.LEGACY_READY_FILE_NAME).delete()
-                legacyModelFile.delete()
-                legacyVocabFile.delete()
+                installParts()
             } catch (error: Throwable) {
                 ready.delete()
                 archive.delete()
@@ -101,6 +96,23 @@ class ModelManager(
                 throw error
             }
         }
+    }
+
+    /**
+     * The four "name.part" files are whole (downloaded, or copied from Vahter): they become
+     * the model, and the old one goes.
+     */
+    fun installParts() {
+        ModelConfig.FILES.forEach { (name, size) ->
+            require(file("$name.part").length() == size) { "Неверный размер файла $name" }
+        }
+        file(ModelConfig.READY_FILE_NAME).delete()
+        ModelConfig.FILES.keys.forEach { name -> moveFile(file("$name.part"), file(name)) }
+        file(ModelConfig.READY_FILE_NAME).writeText("ok")
+        newInstalledCached = true
+        file(ModelConfig.LEGACY_READY_FILE_NAME).delete()
+        legacyModelFile.delete()
+        legacyVocabFile.delete()
     }
 
     /** A plain tar inside gzip: takes the files named in [ModelConfig.FILES], skips the rest. */
