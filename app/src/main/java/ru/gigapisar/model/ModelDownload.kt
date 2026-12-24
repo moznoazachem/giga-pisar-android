@@ -44,12 +44,18 @@ object ModelDownload {
         val app = context.applicationContext
         scope.launch {
             if (ModelManager(app).isNewInstalled() || ModelAdoption.donor(app) == null) return@launch
-            start(app)
+            start(app, adoptOnly = true)
         }
     }
 
-    /** Starts the download unless one is already running. */
-    fun start(context: Context) {
+    /**
+     * Starts the download unless one is already running. [adoptOnly]: only the free copy from
+     * a trusted app; if that fails nothing is downloaded, the user starts a download himself.
+     */
+    fun start(
+        context: Context,
+        adoptOnly: Boolean = false,
+    ) {
         if (job?.isActive == true) return
         val app = context.applicationContext
         _state.value = State.Running(0)
@@ -69,8 +75,10 @@ object ModelDownload {
                                         donor,
                                     ) { value -> _state.value = State.Running(value) }
                                 }.isSuccess
-                        if (!adopted) manager.download { value -> _state.value = State.Running(value) }
-                        if (!manager.isNewInstalled()) {
+                        if (!adopted && !adoptOnly) manager.download { value -> _state.value = State.Running(value) }
+                        if (!adopted && adoptOnly) {
+                            State.Idle
+                        } else if (!manager.isNewInstalled()) {
                             State.Failed(app.getString(R.string.model_verification_failed))
                         } else {
                             State.Done

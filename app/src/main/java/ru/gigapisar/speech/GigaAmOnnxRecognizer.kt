@@ -110,6 +110,12 @@ class GigaAmOnnxRecognizer(
         }
     }
 
+    /** Loads the v4 sessions ahead of the first take, so that the take itself does not wait for them. */
+    @Synchronized
+    fun prepare() {
+        if (modelManager.isNewInstalled()) openNew()
+    }
+
     private fun openNew() {
         if (encoder != null && advance != null && pieces != null) return
         val options = OrtSession.SessionOptions()

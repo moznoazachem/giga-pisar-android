@@ -47,6 +47,18 @@ object SharedSpeech {
         }
     }
 
+    /**
+     * A guest is about to send a take (its user has started speaking): load the model now, in
+     * the background, and keep it for the quiet while that follows.
+     */
+    fun prepareForGuest(context: Context) {
+        idle.removeCallbacksAndMessages(null)
+        idle.post {
+            runCatching { recognizer(context).prepare() }
+            if (!serviceAlive) scheduleClose()
+        }
+    }
+
     private fun scheduleClose() {
         idle.removeCallbacksAndMessages(null)
         idle.postDelayed({ if (!serviceAlive) synchronized(this) { recognizer?.close() } }, IDLE_CLOSE_MS)

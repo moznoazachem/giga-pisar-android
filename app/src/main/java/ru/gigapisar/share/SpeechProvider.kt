@@ -10,7 +10,6 @@ import android.os.ParcelFileDescriptor
 import ru.gigapisar.audio.AudioRecorder
 import ru.gigapisar.brain.BrainProviders
 import ru.gigapisar.brain.KeyVault
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -41,6 +40,13 @@ class SpeechProvider : ContentProvider() {
                     putBoolean("ready", SharedSpeech.manager(context).isNewInstalled())
                     putInt("api", API)
                 }
+            // The guest's user started speaking: load the model while they talk. Answers at once.
+            "prepare" ->
+                Bundle().apply {
+                    val ready = SharedSpeech.manager(context).isNewInstalled()
+                    if (ready) SharedSpeech.prepareForGuest(context)
+                    putBoolean("ready", ready)
+                }
             "transcribe" -> transcribe(extras)
             // The key of a cloud Brain service, so that it is not typed twice. The other app
             // asks whether there is one, and takes it only when its user presses a button.
@@ -70,23 +76,31 @@ class SpeechProvider : ContentProvider() {
         if (pipe == null) return out.apply { putString("error", "no audio") }
         try {
             if (!SharedSpeech.manager(context).isNewInstalled()) return out.apply { putString("error", "no model") }
-            val bytes = ByteArrayOutputStream()
+            // Straight into samples: a long take must not sit in memory three times over.
+            var pcm = ShortArray(AudioRecorder.SAMPLE_RATE * 30)
+            var count = 0
             ParcelFileDescriptor.AutoCloseInputStream(pipe).use { input ->
                 val buffer = ByteArray(64 * 1024)
+                var held = 0
                 while (true) {
-                    val n = input.read(buffer)
+                    val n = input.read(buffer, held, buffer.size - held)
                     if (n < 0) break
-                    require(bytes.size() + n <= MAX_BYTES) { "Audio is too long" }
-                    bytes.write(buffer, 0, n)
+                    val have = held + n
+                    val samples = have / 2
+                    require((count + samples) * 2L <= MAX_BYTES) { "Audio is too long" }
+                    if (count + samples > pcm.size) pcm = pcm.copyOf(maxOf(pcm.size * 2, count + samples))
+                    ByteBuffer
+                        .wrap(buffer, 0, samples * 2)
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                        .asShortBuffer()
+                        .get(pcm, count, samples)
+                    count += samples
+                    // An odd byte waits for its pair in the next read.
+                    held = have - samples * 2
+                    if (held == 1) buffer[0] = buffer[have - 1]
                 }
             }
-            val raw = bytes.toByteArray()
-            val pcm = ShortArray(raw.size / 2)
-            ByteBuffer
-                .wrap(raw)
-                .order(ByteOrder.LITTLE_ENDIAN)
-                .asShortBuffer()
-                .get(pcm)
+            pcm = pcm.copyOf(count)
             // A guest's take never jumps the queue of the caller's identity: recognition needs none of it.
             val token = Binder.clearCallingIdentity()
             try {
