@@ -64,7 +64,7 @@ object ModelDownload {
                 val manager = ModelManager(app)
                 _state.value =
                     try {
-                        // Vahter already has the model on this phone: copy it, no download.
+                        // Valet already has the model on this phone: copy it, no download.
                         val donor = ModelAdoption.donor(app)
                         val adopted =
                             donor != null &&

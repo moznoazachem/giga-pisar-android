@@ -7,13 +7,13 @@ import ru.gigapisar.model.ModelManager
 import java.io.File
 
 /**
- * Vahter was installed first and already holds GigaAM v4: Pisar copies the files from it on
+ * Valet was installed first and already holds GigaAM v4: Pisar copies the files from it on
  * the phone instead of downloading 172 MB again. The donor must be a trusted app ([Trust]);
  * every file must have its exact size, like after a download.
  */
 object ModelAdoption {
-    /** Vahter and its debug build. */
-    private val DONORS = listOf("app.vahter.assistant", "app.vahter.assistant.dev")
+    /** Valet and its debug build. */
+    private val DONORS = listOf("app.valet.assistant", "app.valet.assistant.dev")
 
     /** The authority of a trusted app that has the whole model, or null. */
     fun donor(context: Context): String? {

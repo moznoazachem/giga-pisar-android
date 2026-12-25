@@ -757,7 +757,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             }
 
     /**
-     * Vahter, our assistant, is in front: it listens with its own microphone button (and asks
+     * Valet, our assistant, is in front: it listens with its own microphone button (and asks
      * Pisar for the text), so Pisar shows no button over its field and leaves the volume keys
      * alone. Two recorders must never fight for one microphone.
      */
@@ -2122,8 +2122,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        /** Our own apps with a microphone of their own: Vahter and its debug build. */
-        private val SIBLING_APPS = setOf("app.vahter.assistant", "app.vahter.assistant.dev")
+        /** Our own apps with a microphone of their own: Valet and its debug build. */
+        private val SIBLING_APPS = setOf("app.valet.assistant", "app.valet.assistant.dev")
 
         // An ordinary tap lasts 100-200 ms; recording starts only on a deliberate hold.
         private const val VOLUME_RECORDING_HOLD_DELAY_MS = 350L

@@ -99,7 +99,7 @@ class ModelManager(
     }
 
     /**
-     * The four "name.part" files are whole (downloaded, or copied from Vahter): they become
+     * The four "name.part" files are whole (downloaded, or copied from Valet): they become
      * the model, and the old one goes.
      */
     fun installParts() {

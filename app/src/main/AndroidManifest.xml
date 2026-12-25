@@ -19,9 +19,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <!-- Vahter, our assistant: Pisar takes the speech model from it when it was installed first. -->
-        <package android:name="app.vahter.assistant" />
-        <package android:name="app.vahter.assistant.dev" />
+        <!-- Valet, our assistant: Pisar takes the speech model from it when it was installed first. -->
+        <package android:name="app.valet.assistant" />
+        <package android:name="app.valet.assistant.dev" />
     </queries>
 
     <application

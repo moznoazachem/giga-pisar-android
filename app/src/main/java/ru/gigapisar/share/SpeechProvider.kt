@@ -14,7 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Speech recognition for our other apps (Vahter): they hand over a recording, Pisar returns
+ * Speech recognition for our other apps (Valet): they hand over a recording, Pisar returns
  * the text, so GigaAM is downloaded and loaded once on the phone. Only trusted callers
  * ([Trust]); the audio comes through a pipe, is recognized on the phone and is not kept.
  *
@@ -145,7 +145,7 @@ class SpeechProvider : ContentProvider() {
     private companion object {
         const val API = 1
 
-        /** Ten minutes of sound: twice the longest take Vahter records. */
+        /** Ten minutes of sound: twice the longest take Valet records. */
         const val MAX_BYTES = AudioRecorder.SAMPLE_RATE * 2 * 600
     }
 }
