@@ -13,7 +13,7 @@ import java.io.File
  */
 object ModelAdoption {
     /** Vahter and its debug build. */
-    private val DONORS = listOf("ru.poneslas.vahter", "ru.poneslas.vahter.dev")
+    private val DONORS = listOf("app.vahter.assistant", "app.vahter.assistant.dev")
 
     /** The authority of a trusted app that has the whole model, or null. */
     fun donor(context: Context): String? {

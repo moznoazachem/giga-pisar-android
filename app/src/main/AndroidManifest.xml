@@ -20,8 +20,8 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <!-- Vahter, our assistant: Pisar takes the speech model from it when it was installed first. -->
-        <package android:name="ru.poneslas.vahter" />
-        <package android:name="ru.poneslas.vahter.dev" />
+        <package android:name="app.vahter.assistant" />
+        <package android:name="app.vahter.assistant.dev" />
     </queries>
 
     <application

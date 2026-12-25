@@ -2123,7 +2123,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     companion object {
         /** Our own apps with a microphone of their own: Vahter and its debug build. */
-        private val SIBLING_APPS = setOf("ru.poneslas.vahter", "ru.poneslas.vahter.dev")
+        private val SIBLING_APPS = setOf("app.vahter.assistant", "app.vahter.assistant.dev")
 
         // An ordinary tap lasts 100-200 ms; recording starts only on a deliberate hold.
         private const val VOLUME_RECORDING_HOLD_DELAY_MS = 350L
