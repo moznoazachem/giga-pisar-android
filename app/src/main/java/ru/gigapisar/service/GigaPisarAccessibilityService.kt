@@ -58,6 +58,7 @@ import ru.gigapisar.settings.InsertionMode
 import ru.gigapisar.settings.TakeEdit
 import ru.gigapisar.settings.UpperKey
 import ru.gigapisar.settings.SettingsRepository
+import ru.gigapisar.share.SharedSpeech
 import ru.gigapisar.speech.GigaAmOnnxRecognizer
 import ru.gigapisar.text.Dashes
 import ru.gigapisar.text.Hesitations
@@ -189,14 +190,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
 
-        modelManager =
-            ModelManager(this)
-
-        recognizer =
-            GigaAmOnnxRecognizer(
-                this,
-                modelManager,
-            )
+        // Shared with the speech Pisar lends to our other apps: one loaded model in the process.
+        modelManager = SharedSpeech.manager(this)
+        recognizer = SharedSpeech.recognizer(this)
+        SharedSpeech.serviceAlive = true
 
         inserter =
             TextInserter(this)
@@ -426,6 +423,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
         // No text field open (or only the lock screen's PIN): ordinary volume keys.
         if (!volumeKeyAllowed()) {
+            return false
+        }
+        if (inSiblingApp()) {
             return false
         }
         // The phone itself sounds, through its speaker or the earpiece: the keys are the
@@ -665,6 +665,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
 
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) dropChoicesOfSentTake()
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED && insertionMode == InsertionMode.TEXT_FIELD) {
+            // The handles are still being dragged: look once the selection has settled.
+            mainHandler.removeCallbacks(selectionRunnable)
+            mainHandler.postDelayed(selectionRunnable, SELECTION_SETTLE_MS)
+        }
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
@@ -742,16 +747,26 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** The app on screen is one where the user chose to hide the floating button. */
     private fun hiddenInCurrentApp(): Boolean {
+        if (inSiblingApp()) return true
         if (fabHiddenApps.isEmpty()) return false
-        val pkg =
-            focusedNode?.packageName?.toString()
-                ?: try {
-                    rootInActiveWindow?.packageName?.toString()
-                } catch (_: Exception) {
-                    null
-                }
+        val pkg = currentPackage()
         return pkg != null && pkg in fabHiddenApps
     }
+
+    private fun currentPackage(): String? =
+        focusedNode?.packageName?.toString()
+            ?: try {
+                rootInActiveWindow?.packageName?.toString()
+            } catch (_: Exception) {
+                null
+            }
+
+    /**
+     * Valet, our assistant, is in front: it listens with its own microphone button (and asks
+     * Pisar for the text), so Pisar shows no button over its field and leaves the volume keys
+     * alone. Two recorders must never fight for one microphone.
+     */
+    private fun inSiblingApp(): Boolean = currentPackage() in SIBLING_APPS
 
     private fun findFocusedEditable(event: AccessibilityEvent? = null): AccessibilityNodeInfo? {
         val eventSource = event?.source
@@ -1240,6 +1255,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         val original: String,
         var lower: String,
         var lowerLabel: Int,
+        /** Not a dictation but text the person selected in the field: the column edits only it, never sends. */
+        val selection: Boolean = false,
     ) {
         var upper: String? = null
         var upperLabel: Int = R.string.brain_swapped_original
@@ -1250,6 +1267,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         /** Each edit by a button of the column, newest last: "Undo" takes them back one by one. */
         val steps = ArrayDeque<ChoiceStep>()
+
+        /** A button of the column has edited it at least once, even if undone since. */
+        var edited = false
 
         /** The text in the field now. */
         val shown: String get() = if (showsUpper) upper ?: lower else lower
@@ -1360,6 +1380,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     /** Volume up works only on a fresh dictation, in the same app, with the Brain set up; otherwise it is plain volume. */
     private fun brainKeyArmed(): Boolean =
         lastTake != null &&
+            lastTake?.selection != true &&
             insertionMode == InsertionMode.TEXT_FIELD &&
             !recording &&
             recordingJob?.isActive != true &&
@@ -1519,6 +1540,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                         else -> {
                             if (choiceId != null) {
                                 take.steps.addLast(ChoiceStep(choiceId, answer, take.upper, take.upperLabel, take.showsUpper))
+                                take.edited = true
                                 // Used up: the rest of the column works on this result.
                                 take.usedChoices += choiceId
                             }
@@ -1690,6 +1712,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(updateCheck)
         mainHandler.removeCallbacks(leavingCheck)
+        mainHandler.removeCallbacks(selectionRunnable)
         cancelVolumeKeyGesture()
         recording = false
 
@@ -1702,7 +1725,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         overlay.remove()
 
-        recognizer.close()
+        SharedSpeech.serviceGone()
 
         serviceScope.cancel()
 
@@ -1818,6 +1841,70 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             }
         }
 
+    private val selectionRunnable = Runnable { offerSelectionEdits() }
+
+    /**
+     * Text selected in a field gets the same column as a dictation, without "Send": the Brain's
+     * buttons edit only the selected words, "Undo" puts them back. Only plain input fields: there
+     * the text we read is the whole text, so writing it back loses nothing.
+     */
+    private fun offerSelectionEdits() {
+        if (recording || recordingJob?.isActive == true || brainJob?.isActive == true) return
+        if (!takeChoices.enabled || insertionMode != InsertionMode.TEXT_FIELD || !virtualButtonEnabled) return
+        if (hiddenInCurrentApp() || onLockScreen() || brainTarget(brainSettings) == null) return
+        val node = findFocusedEditable() ?: return
+        val range =
+            try {
+                if (!node.refresh() || node.isPassword || node.className?.toString() != "android.widget.EditText") return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText) return
+                val text = node.text?.toString() ?: return
+                val from = minOf(node.textSelectionStart, node.textSelectionEnd)
+                val to = maxOf(node.textSelectionStart, node.textSelectionEnd)
+                if (from < 0 || to > text.length || from == to) null else selectedWords(text, from, to)
+            } catch (_: Exception) {
+                return
+            }
+        val current = lastTake
+        if (range == null) {
+            // The selection is gone before any button was used: so is its column. After an edit or
+            // an undo the cursor lands behind the text, and the column stays for the next step.
+            if (current?.selection == true && !current.edited && overlay.choicesShown) hideTakeChoices()
+            return
+        }
+        val (start, words) = range
+        if (current?.selection == true && overlay.choicesShown && current.insertion.start == start && current.shown == words) {
+            // The same words selected again: the same take, its edits and "Undo" kept; folded, it opens.
+            if (choicesFolded) {
+                choicesFolded = false
+                overlay.updateChoices(takeChoiceList(current))
+                scheduleChoicesHide()
+            }
+            return
+        }
+        val take = Take(TextInserter.Insertion(node, start), words, words, R.string.brain_swapped_original, selection = true)
+        lastTake = take
+        takeBefore = null
+        takePackage = node.packageName?.toString() ?: activePackage()
+        takeFromFab = true
+        // Nothing is armed for the keys: a volume press after an edit of a selection sends nothing.
+        brainArmedUntil = 0L
+        sendArmedUntil = 0L
+        showTakeChoices()
+    }
+
+    /** The selected words without the spaces around them, which an edit would lose; null when there are none. */
+    private fun selectedWords(
+        text: String,
+        from: Int,
+        to: Int,
+    ): Pair<Int, String>? {
+        var start = from
+        var end = to
+        while (start < end && text[start].isWhitespace()) start++
+        while (end > start && text[end - 1].isWhitespace()) end--
+        return if (start == end) null else start to text.substring(start, end)
+    }
+
     /** The column has folded into the small round button: a tap on it brings the buttons back. */
     private var choicesFolded = false
 
@@ -1884,7 +1971,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         val brain = (take != null || sample) && brainTarget(brainSettings) != null
         val wentInAs = take?.lowerLabel?.takeIf { take.steps.any { step -> step.choiceId == CHOICE_AUTO } }
         val list = mutableListOf<TakeChoicesView.Choice>()
-        if (choices.send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
+        // A selection is edited in place, never sent from here.
+        val send = choices.send && take?.selection != true
+        if (send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
         if (brain && choices.tidy && wentInAs != R.string.brain_swapped_tidy) {
             list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
         }
@@ -1901,8 +1990,12 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         }
         take?.usedChoices?.let { used -> list.removeAll { it.id in used } }
         if (take != null && take.steps.isNotEmpty()) {
-            list.add(if (choices.send) 1 else 0, TakeChoicesView.Choice(CHOICE_UNDO, ui().getString(R.string.take_choice_undo), R.drawable.ic_choice_undo, false))
+            list.add(if (send) 1 else 0, TakeChoicesView.Choice(CHOICE_UNDO, ui().getString(R.string.take_choice_undo), R.drawable.ic_choice_undo, false))
         }
+        if (list.isEmpty()) return list
+        // Folding by hand, at the far end from "Send" when the column is above the button, so a
+        // finger aimed at the fold does not send the message.
+        list += TakeChoicesView.Choice(CHOICE_FOLD, ui().getString(R.string.take_choices_fold), 0, primary = false, fold = true)
         return list.reversed()
     }
 
@@ -1956,6 +2049,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             choicesFolded = false
             overlay.updateChoices(takeChoiceList(lastTake))
             scheduleChoicesHide()
+            return
+        }
+        if (choice.id == CHOICE_FOLD) {
+            mainHandler.removeCallbacks(hideChoicesRunnable)
+            foldTakeChoices()
             return
         }
         if (brainJob?.isActive == true) return
@@ -2019,7 +2117,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** Text just went into a field: for a short while a short press of a volume key means "send". */
     private fun armSendKey() {
-        if (!sendKeyEnabled) return
+        if (!sendKeyEnabled || lastTake?.selection == true) return
         sendArmedUntil = SystemClock.uptimeMillis() + SEND_KEY_WINDOW_MS
     }
 
@@ -2112,6 +2210,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        /** Our own apps with a microphone of their own: Valet and its debug build. */
+        private val SIBLING_APPS = setOf("app.valet.assistant", "app.valet.assistant.dev")
+
         // An ordinary tap lasts 100-200 ms; recording starts only on a deliberate hold.
         private const val VOLUME_RECORDING_HOLD_DELAY_MS = 350L
 
@@ -2161,6 +2262,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         private const val CHOICE_CUSTOM = "custom:"
         private const val CHOICE_UNDO = "undo"
         private const val CHOICE_MORE = "more"
+        private const val CHOICE_FOLD = "fold"
+
+        /** How long a selection has to stay put before its column comes: the handles may still move. */
+        private const val SELECTION_SETTLE_MS = 600L
 
         /** Not a button: the edit the Brain made of the dictation itself, for "Undo" to take back. */
         private const val CHOICE_AUTO = "auto"

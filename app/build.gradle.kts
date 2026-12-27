@@ -7,8 +7,8 @@ plugins {
     id("com.diffplug.spotless")
 }
 
-val appVersionName = "0.2.20"
-val appVersionCode = 89
+val appVersionName = "0.2.21"
+val appVersionCode = 93
 
 val localProperties =
     Properties().apply {
@@ -76,6 +76,9 @@ android {
         versionName = appVersionName
         // Phones only: x86 builds serve emulators and would double the APK size.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // SHA-256 of the signing certificates of our other apps that may share speech recognition
+        // (comma-separated). Apps signed with this app's own key are trusted without it.
+        buildConfigField("String", "TRUSTED_CERTS", "\"${(signingProperty("GIGA_PISAR_TRUSTED_CERTS") ?: "").replace("\"", "")}\"")
     }
 
     if (releaseSigningConfigured) {
@@ -104,6 +107,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // -PdebugIdSuffix=.dev installs the debug build next to the released app (their
+            // signatures differ, so one cannot replace the other). Empty by default.
+            providers.gradleProperty("debugIdSuffix").orNull?.let { applicationIdSuffix = it }
+        }
         release {
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")

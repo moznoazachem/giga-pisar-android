@@ -1,11 +1,11 @@
 {
-  "version": "0.2.20",
-  "versionCode": 89,
-  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.20/GigaPisar.apk",
-  "sha256": "2c3dfe22180496399288a78ab1cdac48b1641f7d61cb9887ab11f15ed7a86813",
-  "size": 58338728,
+  "version": "0.2.21",
+  "versionCode": 93,
+  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.21/GigaPisar.apk",
+  "sha256": "7c515acec258435fdf08ec0d4746541b01b0255106202bfcb7295d2bedd710b3",
+  "size": 58356000,
   "notes": {
-    "ru": "Кнопки после диктовки больше не пропадают через 10 секунд, а сворачиваются в маленький кружок с тремя точками: нажмите на него, и кнопки вернутся. Размер этих кнопок можно менять ползунком в настройках плавающей кнопки. «Причесать» правит решительнее: убирает «ну», «вот», «короче» и оговорки, разговорные формы заменяет обычными; смысл и ваши слова остаются. Если текст уже встал причёсанным, сокращённым или переведённым, кнопки этой правки рядом нет, она возвращается после «Отменить». Запись без рук отменяется, когда вы ушли из приложения или погасили экран. Правки называются одинаково во всех списках: «Причесать», «Сократить», «Перевести».",
-    "en": "The buttons after a dictation no longer vanish after 10 seconds: they fold into a small round button with three dots, tap it and they come back. Their size can be changed with a slider in the floating button's settings. Tidy up edits more firmly: it removes filler words and slips of the tongue and turns colloquial forms into plain ones; the meaning and your words stay. If the text already went in tidied, shortened or translated, the button for that edit is not shown; it returns after Undo. A hands-free recording is canceled when you leave the app or turn the screen off. The edits have the same names in every list: Tidy up, Shorten, Translate."
+    "ru": "Мозг правит выделенное: выделите текст в обычном поле, и рядом появятся «Причесать», «Сократить», «Перевести». Изменится только выделенное, «Отменить» вернёт как было. Нужны включённые «Кнопки после диктовки» и Мозг. Кнопки после диктовки можно свернуть сразу: для этого появилась кнопка со стрелкой. Кнопки громкости снова начинают запись, когда включена программа чтения с экрана Jieshuo. Писарь работает вместе с Valet, нашим голосовым помощником: модель речи на телефоне одна на двоих, второй раз её скачивать не нужно. Ключ Мозга Valet берёт только по вашему нажатию. Другим приложениям Писарь ни речь, ни ключи не отдаёт.",
+    "en": "The Brain edits a selection: select text in an ordinary field, and Tidy up, Shorten and Translate appear next to it. Only the selection changes, Undo brings it back. \"Buttons after a dictation\" and the Brain have to be on. The buttons after a dictation can be folded at once with a new arrow button. The volume keys start a recording again when the Jieshuo screen reader is on. Pisar works together with Valet, our voice assistant: one speech model on the phone serves both, with no second download. Valet takes a Brain key only when you tap to allow it. Pisar gives neither speech nor keys to other apps."
   }
 }
