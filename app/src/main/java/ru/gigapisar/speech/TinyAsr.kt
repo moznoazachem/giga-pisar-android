@@ -42,12 +42,12 @@ class TinyAsr(
 
     /** Loads the model ahead of the first take. */
     fun prepare() {
-        worker.execute { runCatching { loaded() } }
+        later { runCatching { loaded() } }
     }
 
     /** Frees the memory; the next take loads the model again. */
     fun close() {
-        worker.execute {
+        later {
             open?.end()
             if (models != 0L) nativeFree(models)
             models = 0L
@@ -58,6 +58,14 @@ class TinyAsr(
     fun shutdown() {
         close()
         worker.shutdown()
+    }
+
+    /** After [shutdown] there is nothing left to do the work, and nothing to do it for. */
+    private fun later(work: () -> Unit) {
+        try {
+            worker.execute(work)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
     }
 
     /** A take begins; one left open before it is thrown away. */
@@ -75,7 +83,7 @@ class TinyAsr(
         private var failure: Throwable? = null
 
         init {
-            worker.execute {
+            later {
                 try {
                     open?.end()
                     session = nativeSession(loaded())
@@ -95,7 +103,7 @@ class TinyAsr(
             count: Int,
         ) {
             val samples = FloatArray(count / 2) { i -> ((pcm[2 * i].toInt() and 0xFF) or (pcm[2 * i + 1].toInt() shl 8)) / 32768f }
-            worker.execute {
+            later {
                 if (session == 0L) return@execute
                 try {
                     push(samples)
@@ -133,7 +141,7 @@ class TinyAsr(
         }
 
         fun cancel() {
-            worker.execute { end() }
+            later { end() }
         }
 
         internal fun end() {

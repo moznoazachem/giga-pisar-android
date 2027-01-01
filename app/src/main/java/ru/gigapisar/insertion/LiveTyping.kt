@@ -88,7 +88,7 @@ class LiveTyping(
         tentative: String,
     ) {
         if (lost || next.getAndSet(Draft(settled, tentative)) != null) return
-        worker.execute {
+        later {
             val draft = next.getAndSet(null) ?: return@execute
             if (closed || lost) return@execute
             val gap = if (draft.settled.isEmpty() || draft.tentative.isEmpty()) "" else " "
@@ -111,6 +111,14 @@ class LiveTyping(
 
     /** Turns the draft into [text]; empty takes it back. Blocking, not for the main thread. */
     fun finish(text: String): End =
+        try {
+            settle(text)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The service is stopping: the draft stays as it is, and nothing is typed anew.
+            End.Moved("")
+        }
+
+    private fun settle(text: String): End =
         worker
             .submit(
                 Callable {
@@ -123,9 +131,16 @@ class LiveTyping(
                 },
             ).get()
 
+    private fun later(work: () -> Unit) {
+        try {
+            worker.execute(work)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
     /** The recording was thrown away: so is its draft. */
     fun withdraw() {
-        worker.execute {
+        later {
             if (!closed && !lost && typed.isNotEmpty()) write("", 0)
             closed = true
         }
