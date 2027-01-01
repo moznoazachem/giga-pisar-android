@@ -25,6 +25,44 @@ import ru.gigapisar.model.ModelDownload
 import ru.gigapisar.model.ModelManager
 
 /**
+ * TinyASR is not on the phone yet: the same card as for a new main model, a button and then
+ * a progress bar. Once downloaded, the model shows up in the list above and the card goes.
+ */
+@Composable
+internal fun TinyModelCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val state by ModelDownload.tinyState.collectAsState()
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.tiny_new_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.tiny_new_text), style = MaterialTheme.typography.bodyMedium)
+            when (val s = state) {
+                is ModelDownload.State.Running -> {
+                    LinearProgressIndicator(progress = { s.percent / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                    Text(stringResource(R.string.update_downloading, s.percent), style = MaterialTheme.typography.bodySmall)
+                }
+                else -> {
+                    if (s is ModelDownload.State.Failed) {
+                        Text(
+                            stringResource(R.string.update_failed, s.reason),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Button(onClick = { ModelDownload.startTiny(context) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(if (s is ModelDownload.State.Failed) R.string.setup_model_retry else R.string.tiny_new_button))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * "A new speech model is out", for a phone that still dictates with GigaAM v3. One button:
  * v4 downloads while the old model keeps working, then takes over and the banner goes.
  */

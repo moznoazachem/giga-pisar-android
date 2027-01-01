@@ -145,6 +145,9 @@
     <string name="section_permissions">Разрешения</string>
     <string name="tiny_asr">TinyASR от Telegram</string>
     <string name="tiny_asr_hint">Модель от Telegram. Слова видны сразу, пока говоришь, но ошибок больше, особенно в английских словах. 35 МБ</string>
+    <string name="tiny_new_title">Доступна новая модель: TinyASR от Telegram</string>
+    <string name="tiny_new_text">Слова видны сразу, пока говоришь, но ошибок больше, чем у GigaAM, особенно в английских словах.\n\nСкачается 35 МБ. Пока она качается, Писарь работает как раньше. После загрузки модель появится в списке выше, и её можно будет выбрать.</string>
+    <string name="tiny_new_button">Скачать</string>
     <string name="speech_model">Модель</string>
     <string name="speech_model_note">Работает одна модель, выбранная здесь. GigaAM остаётся на телефоне в любом случае и подхватит, если TinyASR даст сбой.</string>
     <string name="section_recognition">Распознавание речи</string>

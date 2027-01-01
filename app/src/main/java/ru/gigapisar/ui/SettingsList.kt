@@ -287,12 +287,22 @@ internal fun SettingsList(
                 val gigaHint = if (newModel) R.string.model_installed_hint else R.string.model_old_hint
                 SectionTitle(R.string.speech_model)
                 if (ru.gigapisar.speech.TinyAsr.supported) {
-                    Group(note = stringResource(R.string.speech_model_note)) {
-                        radio(gigaName, gigaHint, tiny == false) {
-                            ModelDownload.keepGigaAm()
-                            scope.launch { SettingsRepository.setTinyAsr(context, false) }
+                    // Looked at again whenever the download moves on: it is what brings the files.
+                    val download by ModelDownload.tinyState.collectAsState()
+                    val tinyHere = remember(download) { ru.gigapisar.model.ModelManager(context).isTinyInstalled() }
+                    if (tinyHere) {
+                        Group(note = stringResource(R.string.speech_model_note)) {
+                            radio(gigaName, gigaHint, tiny == false) {
+                                scope.launch { SettingsRepository.setTinyAsr(context, false) }
+                            }
+                            radio(R.string.tiny_asr, R.string.tiny_asr_hint, tiny == true) {
+                                scope.launch { SettingsRepository.setTinyAsr(context, true) }
+                            }
                         }
-                        row { TinyAsrRow(inUse = tiny == true) }
+                    } else {
+                        Group { row { OneRow(title = stringResource(gigaName), subtitle = stringResource(gigaHint)) } }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TinyModelCard(modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 } else {
                     Group { row { OneRow(title = stringResource(gigaName), subtitle = stringResource(gigaHint)) } }
@@ -336,35 +346,6 @@ private fun rememberTinyInUse(): Boolean? {
     return remember {
         SettingsRepository.tinyAsr(context).combine(ModelDownload.tinyState) { picked, _ -> picked && manager.isTinyInstalled() }
     }.collectAsState(initial = null).value
-}
-
-/** The choice of TinyASR: the first tap downloads it, and GigaAM works until it is here. */
-@Composable
-private fun TinyAsrRow(inUse: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val state by ModelDownload.tinyState.collectAsState()
-    val manager = remember { ModelManager(context) }
-    val about = stringResource(R.string.tiny_asr_hint)
-    val subtitle =
-        when (val s = state) {
-            is ModelDownload.State.Running -> about + "\n" + stringResource(R.string.downloading_model, s.percent)
-            is ModelDownload.State.Failed -> about + "\n" + stringResource(R.string.download_error, s.reason)
-            else -> about
-        }
-    OneRow(
-        title = stringResource(R.string.tiny_asr),
-        subtitle = subtitle,
-        modifier =
-            Modifier.selectable(selected = inUse, role = Role.RadioButton) {
-                if (manager.isTinyInstalled()) {
-                    scope.launch { SettingsRepository.setTinyAsr(context, true) }
-                } else {
-                    ModelDownload.startTiny(context)
-                }
-            },
-        trailing = { RadioButton(selected = inUse, onClick = null) },
-    )
 }
 
 /** The pages of the settings: the short main list and what its rows open. */

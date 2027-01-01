@@ -145,6 +145,9 @@
     <string name="section_permissions">Permissions</string>
     <string name="tiny_asr">TinyASR by Telegram</string>
     <string name="tiny_asr_hint">A model by Telegram. Words show up while you speak, but with more mistakes, mostly in English words. 35 MB</string>
+    <string name="tiny_new_title">A new model is available: TinyASR by Telegram</string>
+    <string name="tiny_new_text">Words show up while you speak, but with more mistakes than GigaAM, mostly in English words.\n\nA 35 MB download. Pisar works as before while it arrives. Afterwards the model shows up in the list above, ready to be picked.</string>
+    <string name="tiny_new_button">Download</string>
     <string name="speech_model">Model</string>
     <string name="speech_model_note">Only the model picked here is used. GigaAM stays on the phone either way and steps in if TinyASR fails.</string>
     <string name="section_recognition">Speech recognition</string>

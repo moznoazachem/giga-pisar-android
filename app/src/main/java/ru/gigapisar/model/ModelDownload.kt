@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import ru.gigapisar.R
-import ru.gigapisar.settings.SettingsRepository
 import ru.gigapisar.share.ModelAdoption
 
 /**
@@ -97,17 +96,8 @@ object ModelDownload {
     val tinyState: StateFlow<State> = _tinyState
     private var tinyJob: Job? = null
 
-    @Volatile
-    private var switchToTiny = false
-
-    /** GigaAM was tapped while TinyASR was downloading: it arrives, but dictation stays. */
-    fun keepGigaAm() {
-        switchToTiny = false
-    }
-
-    /** Downloads TinyASR and switches dictation to it once it is whole. */
+    /** Downloads TinyASR. It is then offered in Settings; switching to it is the person's own step. */
     fun startTiny(context: Context) {
-        switchToTiny = true
         if (tinyJob?.isActive == true) return
         val app = context.applicationContext
         _tinyState.value = State.Running(0)
@@ -116,8 +106,6 @@ object ModelDownload {
                 _tinyState.value =
                     try {
                         ModelManager(app).downloadTiny { value -> _tinyState.value = State.Running(value) }
-                        // Another model tapped meanwhile is the later choice.
-                        if (switchToTiny) SettingsRepository.setTinyAsr(app, true)
                         State.Done
                     } catch (e: Throwable) {
                         failed(app, e)
