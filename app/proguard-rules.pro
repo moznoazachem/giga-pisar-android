@@ -1,1 +1,2 @@
 -keep class ai.onnxruntime.** { *; }
+-keepclasseswithmembernames class ru.gigapisar.speech.TinyAsr { native <methods>; }

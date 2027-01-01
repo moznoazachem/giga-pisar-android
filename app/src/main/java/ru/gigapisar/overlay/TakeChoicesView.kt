@@ -24,6 +24,8 @@ class TakeChoicesView(
     context: Context,
     /** The buttons stick to this side of the column: the side the floating button is on. */
     rightAligned: Boolean,
+    /** Words in one row on a plate of glass instead of a column of buttons; "Send" is an icon alone, never dragged. */
+    private val row: Boolean = false,
     /** Any touch outside the column: it goes away. */
     private val onOutside: () -> Unit,
 ) : LinearLayout(context) {
@@ -54,10 +56,10 @@ class TakeChoicesView(
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     init {
-        orientation = VERTICAL
-        gravity = if (rightAligned) Gravity.END else Gravity.START
+        orientation = if (row) HORIZONTAL else VERTICAL
+        gravity = if (row) Gravity.CENTER_VERTICAL else if (rightAligned) Gravity.END else Gravity.START
         // Room for the shadows around the buttons.
-        val pad = (10 * density).roundToInt()
+        val pad = if (row) 0 else (10 * density).roundToInt()
         setPadding(pad, pad, pad, pad)
         clipToPadding = false
         clipChildren = false
@@ -73,8 +75,12 @@ class TakeChoicesView(
             val view = if (round) roundButton(choice) { onPick(choice) } else chip(choice) { onPick(choice) }
             addView(
                 view.apply { tag = choice.id },
-                (if (round) LayoutParams(dp(36), dp(36)) else LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-                    .apply { if (index > 0) topMargin = dp(10) },
+                when {
+                    round || (row && choice.primary) -> LayoutParams(dp(36), dp(36)).apply { if (row) setMargins(0, dp(3), 0, dp(3)) }
+                    // Spare width is shared, so the words stand evenly on the plate.
+                    row -> LayoutParams(LayoutParams.WRAP_CONTENT, dp(42), 1f)
+                    else -> LayoutParams(LayoutParams.WRAP_CONTENT, dp(44))
+                }.apply { if (index > 0 && !row) topMargin = dp(10) },
             )
         }
     }
@@ -206,7 +212,7 @@ class TakeChoicesView(
                 dragging = false
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging && (kotlin.math.abs(event.rawX - downX) > dragSlop || kotlin.math.abs(event.rawY - downY) > dragSlop)) {
+                if (!row && !dragging && (kotlin.math.abs(event.rawX - downX) > dragSlop || kotlin.math.abs(event.rawY - downY) > dragSlop)) {
                     // The button under the finger gets a cancel, so it is not pressed.
                     dragging = true
                     lastX = event.rawX
@@ -267,6 +273,16 @@ class TakeChoicesView(
             override fun onDraw(canvas: android.graphics.Canvas) {
                 val cx = width / 2f
                 val cy = height / 2f
+                if (row) {
+                    // The plate folds to the right, into a circle; from there it opens to the left.
+                    val tip = if (choice.fold) rise else -rise
+                    arrow.reset()
+                    arrow.moveTo(cx - tip, cy - arm)
+                    arrow.lineTo(cx + tip, cy)
+                    arrow.lineTo(cx - tip, cy + arm)
+                    canvas.drawPath(arrow, line)
+                    return
+                }
                 if (!choice.fold) {
                     for (i in -1..1) canvas.drawCircle(cx + i * step, cy, radius, dot)
                     return
@@ -280,12 +296,12 @@ class TakeChoicesView(
                 canvas.drawPath(arrow, line)
             }
         }.apply {
-            background =
+            if (!row) background =
                 GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.parseColor(if (night) "#EB2B2F36" else "#EBFFFFFF"))
                 }
-            elevation = dp(3).toFloat()
+            if (!row) elevation = dp(3).toFloat()
             isClickable = true
             isFocusable = false
             contentDescription = choice.label
@@ -302,19 +318,20 @@ class TakeChoicesView(
         val ink = Color.parseColor(if (night) "#F1F3F6" else "#1A1D23")
         val iconTint = if (choice.primary) Color.WHITE else if (night) Color.parseColor("#8AB4FF") else accent
         return TextView(context).apply {
-            text = choice.label
+            val iconOnly = row && choice.primary
+            text = if (iconOnly) "" else choice.label
             textSize = 15f * sizeFactor
             // One line, never broken or hyphenated: the window is as wide as the longest label.
             isSingleLine = true
             maxLines = 1
             ellipsize = null
             hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
-            setTextColor(if (choice.primary) Color.WHITE else ink)
+            setTextColor(if (choice.primary) Color.WHITE else if (row && !night) GLASS_INK else ink)
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, dp(16), 0)
-            compoundDrawablePadding = dp(8)
-            ContextCompat.getDrawable(context, choice.icon)?.mutate()?.let { icon ->
+            gravity = if (row && !iconOnly) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            if (row) setPadding(dp(if (iconOnly) 8 else 9), 0, dp(if (iconOnly) 8 else 9), 0) else setPadding(dp(12), 0, dp(16), 0)
+            compoundDrawablePadding = if (iconOnly) 0 else dp(8)
+            if (!row || iconOnly) ContextCompat.getDrawable(context, choice.icon)?.mutate()?.let { icon ->
                 icon.setTint(iconTint)
                 icon.setBounds(0, 0, dp(20), dp(20))
                 // Left, not "start": the column is measured before it is on screen, when "start"
@@ -322,12 +339,12 @@ class TakeChoicesView(
                 setCompoundDrawables(icon, null, null, null)
             }
             // Flat and solid, not glass: on a busy screen the labels have to read at a glance.
-            background =
+            if (!row || iconOnly) background =
                 GradientDrawable().apply {
                     cornerRadius = dp(22).toFloat()
                     setColor(if (choice.primary) accent else surface)
                 }
-            elevation = dp(4).toFloat()
+            if (!row) elevation = dp(4).toFloat()
             isClickable = true
             isFocusable = false
             contentDescription = choice.label
@@ -339,6 +356,26 @@ class TakeChoicesView(
                 onClick()
             }
         }
+    }
+
+    /** Thin lines between the words of the row. */
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        if (!row) return
+        for (i in 1 until childCount) {
+            val x = getChildAt(i).left.toFloat()
+            canvas.drawLine(x, height * 0.28f, x, height * 0.72f, divider)
+        }
+    }
+
+    private val divider =
+        android.graphics.Paint().apply {
+            color = if (night) 0x33FFFFFF else 0x331A3D7A
+            strokeWidth = density
+        }
+
+    private companion object {
+        const val GLASS_INK = 0xFF0B1B3D.toInt()
     }
 
     private fun dp(value: Int): Int = (value * density * sizeFactor).roundToInt()

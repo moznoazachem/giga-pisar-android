@@ -89,6 +89,46 @@ class TextInserter(
         }
     }
 
+    /** How a take typed live ended; [insertion] is null when its text could not be put right. */
+    class Live(
+        val insertion: Insertion?,
+    )
+
+    /**
+     * Makes the draft of [typing] the final [text]. Null when nothing was typed live and the text
+     * is still to be inserted. Blocking, not for the main thread.
+     */
+    fun settleLive(
+        typing: LiveTyping,
+        fallbackNode: AccessibilityNodeInfo?,
+        text: String,
+    ): Live? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val end = typing.finish(text)
+        if (end is LiveTyping.End.Untouched) return null
+        val node = findFocusedNode() ?: fallbackNode ?: return Live(null)
+        val plain = node.className?.toString() == "android.widget.EditText"
+        if (end is LiveTyping.End.Moved) {
+            // The person typed or moved the cursor meanwhile: one clear match is still ours to change.
+            // Never inserted anew: the draft is in the field, or was already sent.
+            val at = if (plain && node.refresh()) fieldText(node).indexOf(end.typed) else -1
+            if (at < 0) return Live(null)
+            val insertion = Insertion(node, at)
+            val unique = fieldText(node).lastIndexOf(end.typed) == at
+            return Live(insertion.takeIf { unique && replaceInserted(it, end.typed, text) })
+        }
+        if (plain && text.isNotEmpty()) {
+            // The app may show the change a moment later.
+            for (attempt in 0 until LIVE_CHECKS) {
+                if (attempt > 0) Thread.sleep(VERIFY_FIRST_STEP_MS)
+                if (!node.refresh()) break
+                val start = node.textSelectionStart - text.length
+                if (start >= 0 && fieldText(node).startsWith(text, start)) return Live(Insertion(node, start))
+            }
+        }
+        return Live(Insertion(node, -1, keyboard = true))
+    }
+
     /** The field's text now, to check it before an edit; null when it cannot be read. */
     fun currentText(insertion: Insertion): String? =
         try {
@@ -281,6 +321,7 @@ class TextInserter(
         const val VERIFY_LONG_MS = 1500L
         const val VERIFY_FIRST_STEP_MS = 50L
         const val VERIFY_MAX_STEP_MS = 250L
+        const val LIVE_CHECKS = 6
     }
 
     private fun findFocusedNode(): AccessibilityNodeInfo? {

@@ -91,6 +91,8 @@ object SettingsRepository {
     private val fabScaleKey =
         floatPreferencesKey("fab_scale")
 
+    private val takeChoicesFoldKey = booleanPreferencesKey("take_choices_fold")
+    private val takeChoicesStripKey = booleanPreferencesKey("take_choices_strip")
     private val takeChoicesScaleKey = floatPreferencesKey("take_choices_scale")
 
     private val fabHiddenAppsKey =
@@ -110,6 +112,9 @@ object SettingsRepository {
 
     private val dropHesitationsKey =
         booleanPreferencesKey("drop_hesitations")
+
+    private val tinyAsrKey =
+        booleanPreferencesKey("tiny_asr")
 
     private val noFinalPeriodKey =
         booleanPreferencesKey("no_final_period")
@@ -290,6 +295,10 @@ object SettingsRepository {
         val language: String? = null,
         /** Size of the buttons relative to the original, [CHOICES_SCALE_MIN]..[CHOICES_SCALE_MAX]. */
         val scale: Float = 1f,
+        /** In a row by the field; otherwise in a column by the floating button. */
+        val strip: Boolean = true,
+        /** They fold after a while and leave when the person types; otherwise they stay for the take. */
+        val fold: Boolean = true,
     )
 
     const val CHOICES_SCALE_MIN = 0.8f
@@ -338,9 +347,20 @@ object SettingsRepository {
                 translate = preferences[takeChoiceTranslateKey] ?: true,
                 custom = customChoicesFrom(preferences[takeCustomChoicesKey]),
                 language = preferences[takeChoiceLanguageKey]?.trim()?.takeIf { it.isNotEmpty() },
+                strip = preferences[takeChoicesStripKey] ?: true,
+                // The plate is folded by hand unless asked otherwise; the column covers more and goes by itself.
+                fold = preferences[takeChoicesFoldKey] ?: !(preferences[takeChoicesStripKey] ?: true),
                 scale = (preferences[takeChoicesScaleKey] ?: 1f).coerceIn(CHOICES_SCALE_MIN, CHOICES_SCALE_MAX),
             )
         }
+
+    /** Stored only when set by hand: until then the plate and the column each have their own default. */
+    suspend fun setTakeChoicesFold(
+        context: Context,
+        fold: Boolean,
+    ) {
+        context.settingsDataStore.edit { it[takeChoicesFoldKey] = fold }
+    }
 
     suspend fun setTakeChoices(
         context: Context,
@@ -354,6 +374,7 @@ object SettingsRepository {
             it[takeChoiceTranslateKey] = choices.translate
             it[takeCustomChoicesKey] = customChoicesTo(choices.custom)
             choices.language?.let { language -> it[takeChoiceLanguageKey] = language }
+            it[takeChoicesStripKey] = choices.strip
             it[takeChoicesScaleKey] = choices.scale.coerceIn(CHOICES_SCALE_MIN, CHOICES_SCALE_MAX)
         }
     }
@@ -437,6 +458,19 @@ object SettingsRepository {
         enabled: Boolean,
     ) {
         context.settingsDataStore.edit { it[dropHesitationsKey] = enabled }
+    }
+
+    /** TinyASR is picked instead of GigaAM; it runs only once its files are on the phone. */
+    fun tinyAsr(context: Context): Flow<Boolean> =
+        context.settingsDataStore.data.map { preferences ->
+            (preferences[tinyAsrKey] ?: false) && ru.gigapisar.speech.TinyAsr.supported
+        }
+
+    suspend fun setTinyAsr(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        context.settingsDataStore.edit { it[tinyAsrKey] = enabled }
     }
 
     /** The take goes in without its final period, however many sentences it has. */

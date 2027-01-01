@@ -18,8 +18,8 @@
     <string name="service_enabled">Включены</string>
     <string name="service_disabled">Выключены, нажмите, чтобы включить</string>
 
-    <string name="model_name">Модель GigaAM v4</string>
-    <string name="model_name_old">Модель GigaAM v3</string>
+    <string name="model_name">GigaAM v4</string>
+    <string name="model_name_old">GigaAM v3</string>
     <string name="model_new_title">Появилась новая модель распознавания</string>
     <string name="model_new_text">GigaAM v4 понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины.\n\nСкачается 164 МБ, лучше по Wi-Fi. Пока она качается, Писарь работает как раньше.</string>
     <string name="model_old_hint">Установлена, 225 МБ. Новая модель ждёт на главном экране</string>
@@ -134,7 +134,7 @@
     <string name="settings_keys_summary">Какая кнопка пишет, какая правит</string>
     <string name="settings_text">Текст</string>
     <string name="settings_text_summary">Точка, заглавная, «э-э», куда вставлять</string>
-    <string name="settings_about_summary">Язык, сайт, модель распознавания</string>
+    <string name="settings_about_summary">Язык, сайт, разрешения</string>
     <string name="fab_gestures">Жесты кнопки</string>
     <string name="fab_gestures_hint">Вверх к замку: запись без рук. В сторону: отмена</string>
 
@@ -143,13 +143,19 @@
     <string name="mode_clipboard_hint">Вставляете сами, долгим нажатием</string>
 
     <string name="section_permissions">Разрешения</string>
-    <string name="section_recognition">Распознавание</string>
-    <string name="model_installed_hint">Установлена, 253 МБ. Работает без интернета</string>
+    <string name="tiny_asr">TinyASR от Telegram</string>
+    <string name="tiny_asr_hint">Модель от Telegram. Слова видны сразу, пока говоришь, но ошибок больше, особенно в английских словах. Скачается 35 МБ</string>
+    <string name="speech_model">Модель</string>
+    <string name="speech_model_note">Работает одна модель, выбранная здесь. GigaAM остаётся на телефоне в любом случае и подхватит, если TinyASR даст сбой.</string>
+    <string name="section_recognition">Распознавание речи</string>
+    <string name="model_installed_hint">Точнее. Текст появляется после отпускания. 253 МБ</string>
 
     <string name="section_about">О приложении</string>
     <string name="about_site">Сайт</string>
     <string name="about_source">Исходный код</string>
     <string name="about_source_hint">GitHub</string>
+    <string name="about_licenses">Лицензии</string>
+    <string name="about_licenses_hint">Распознавание: GigaAM, TinyASR от Telegram, Silero VAD</string>
     <string name="about_share">Рассказать другу</string>
     <string name="about_play">Писарь есть в Google Play</string>
     <string name="about_play_hint">Поставьте оттуда один раз, и обновления будут приходить сами</string>
@@ -299,6 +305,15 @@
     <string name="brain_about_example_title">Пример</string>
     <string name="take_choice_send">Отправить</string>
     <string name="take_choices">Кнопки после диктовки</string>
+    <string name="take_choices_place">Где показывать кнопки</string>
+    <string name="take_choices_strip">Плашкой у поля ввода</string>
+    <string name="take_choices_strip_hint">Надписи на стекле в одну строчку над полем. Плашку можно перетащить пальцем</string>
+    <string name="take_choices_column">Столбиком у плавающей кнопки</string>
+    <string name="take_choices_column_hint">Столбик можно перетащить пальцем</string>
+    <string name="take_choices_auto">Сворачивать через 10 секунд</string>
+    <string name="take_choices_auto_hint">Кнопки сами сворачиваются в кружок. Если выключить, они останутся до отправки или новой диктовки, а убрать их можно стрелкой</string>
+    <string name="take_choices_strip_note">Текст встаёт в поле, и над полем появляются «Причесать», «Сократить», «Перевести». Их можно нажимать одну за другой: «Сократить» после «Перевести» сократит перевод. Стрелка справа убирает плашку в кружок, нажатие на кружок возвращает её. Выделите текст в поле, и те же кнопки поправят только выделенное</string>
+    <string name="take_choices_strip_brain_note">«Причесать», «Сократить», «Перевести» и свои кнопки работают через Мозг. Без Мозга плашки не будет</string>
     <string name="take_choices_size">Размер кнопок после диктовки</string>
     <string name="take_choices_hint">Текст встаёт в поле, рядом с кнопкой появляются «Отправить», «Причесать», «Сократить», «Перевести». Их можно нажимать одну за другой: «Сократить» после «Перевести» сократит перевод. Через 10 секунд без нажатий они сворачиваются в кружок с тремя точками: нажмите на него, и кнопки вернутся. Свернуть их сразу можно кнопкой со стрелкой. Выделите текст в поле, и те же кнопки поправят только выделенное</string>
     <string name="take_choices_fold">Свернуть кнопки</string>

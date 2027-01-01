@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.gigapisar.MainActivity
@@ -47,7 +48,10 @@ import ru.gigapisar.brain.BrainProviders
 import ru.gigapisar.brain.KeyVault
 import ru.gigapisar.brain.brainRussian
 import ru.gigapisar.insertion.SendButton
+import ru.gigapisar.insertion.InputTypes
+import ru.gigapisar.insertion.LiveTyping
 import ru.gigapisar.insertion.TextInserter
+import ru.gigapisar.model.ModelDownload
 import ru.gigapisar.model.ModelManager
 import ru.gigapisar.overlay.FabPreview
 import ru.gigapisar.overlay.OverlayManager
@@ -59,7 +63,9 @@ import ru.gigapisar.settings.TakeEdit
 import ru.gigapisar.settings.UpperKey
 import ru.gigapisar.settings.SettingsRepository
 import ru.gigapisar.share.SharedSpeech
+import ru.gigapisar.overlay.LiveCaption
 import ru.gigapisar.speech.GigaAmOnnxRecognizer
+import ru.gigapisar.speech.TinyAsr
 import ru.gigapisar.text.Dashes
 import ru.gigapisar.text.Hesitations
 import ru.gigapisar.text.SimpleSyntax
@@ -114,6 +120,16 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     private var simpleSyntax = false
     private var dropHesitations = true
     private var noFinalPeriod = false
+
+    /** TinyASR is chosen and downloaded; [liveTake] is the recording it is hearing now. */
+    private var tinyOn = false
+    private val tiny by lazy { TinyAsr(this) }
+    private var liveTake: TinyAsr.Take? = null
+    private val caption by lazy { LiveCaption(this) }
+    private val typingWorker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "LiveTyping") }
+    private var liveTyping: LiveTyping? = null
+    private var heardSettled = ""
+    private var heardTentative = ""
     private var fabHiddenApps: Set<String> = emptySet()
     private var fabScale = 1f
     private var fabOpacity = SettingsRepository.FAB_OPACITY_DEFAULT
@@ -318,7 +334,12 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 .takeChoices(this@GigaPisarAccessibilityService)
                 .collectLatest { choices ->
                     takeChoices = choices
+                    if (!choices.fold) mainHandler.removeCallbacks(hideChoicesRunnable)
                     if (FabPreview.choicesScale.value == null) overlay.choicesScale = choices.scale
+                    if (overlay.choicesInStrip != choices.strip) hideTakeChoices()
+                    overlay.choicesInStrip = choices.strip
+                    overlay.stripField = ::fieldBounds
+                    overlay.stripSelection = { lastTake?.selection == true }
                     if (!choices.enabled) hideTakeChoices()
                 }
         }
@@ -362,6 +383,23 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             SettingsRepository
                 .noFinalPeriod(this@GigaPisarAccessibilityService)
                 .collectLatest { enabled -> noFinalPeriod = enabled }
+        }
+        serviceScope.launch {
+            // The download's end matters too: the choice alone does not make the model usable.
+            SettingsRepository
+                .tinyAsr(this@GigaPisarAccessibilityService)
+                .combine(ModelDownload.tinyState) { picked, _ -> picked && modelManager.isTinyInstalled() }
+                .collectLatest { enabled ->
+                    if (enabled == tinyOn) return@collectLatest
+                    tinyOn = enabled
+                    // One model in memory at a time. A guest app's take loads GigaAM again by itself.
+                    if (enabled) {
+                        tiny.prepare()
+                        withContext(Dispatchers.IO) { recognizer.close() }
+                    } else {
+                        tiny.close()
+                    }
+                }
         }
 
         serviceScope.launch {
@@ -664,7 +702,16 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             pill.hide()
         }
 
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) dropChoicesOfSentTake()
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            dropChoicesOfSentTake()
+            dropStripOnTyping(event)
+        }
+        if (overlay.stripBounds != null) {
+            // The field moves with the keyboard and grows with its text: looked at now and once it has settled.
+            mainHandler.removeCallbacks(followFieldRunnable)
+            mainHandler.postDelayed(followFieldRunnable, STRIP_FOLLOW_MS)
+            mainHandler.postDelayed(followFieldRunnable, STRIP_SETTLE_MS)
+        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED && insertionMode == InsertionMode.TEXT_FIELD) {
             // The handles are still being dragged: look once the selection has settled.
             mainHandler.removeCallbacks(selectionRunnable)
@@ -893,7 +940,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (!modelManager.isInstalled()) {
+        if (!tinyOn && !modelManager.isInstalled()) {
             notifyUser(
                 ui().getString(
                     R.string.model_required,
@@ -905,7 +952,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             return
         }
 
+        listenLive()
         if (!audioRecorder.start()) {
+            dropLive()
             notifyUser(
                 ui().getString(
                     R.string.audio_record_error,
@@ -931,6 +980,67 @@ class GigaPisarAccessibilityService : AccessibilityService() {
             pill.showListening(focusedFieldBounds()) { audioRecorder.level }
         }
         buzz()
+    }
+
+    /** TinyASR hears the recording as it goes; its words show in the field, or above one that cannot be typed into live. */
+    private fun listenLive() {
+        dropLive()
+        if (!tinyOn) return
+        var mine: TinyAsr.Take? = null
+        val take =
+            tiny.begin { settled, tentative ->
+                mainHandler.post {
+                    // A password is never shown on the screen.
+                    if (recording && liveTake === mine && focusedNode?.isPassword != true) {
+                        showLive(settled, tentative)
+                    }
+                }
+            }
+        mine = take
+        liveTake = take
+        liveTyping = typeLive()
+        audioRecorder.onAudio = take::feed
+    }
+
+    private fun showLive(
+        settled: String,
+        tentative: String,
+    ) {
+        heardSettled = settled
+        heardTentative = tentative
+        val typing = liveTyping
+        if (typing != null && !typing.lost) {
+            typing.show(settled, tentative)
+            if (!takeFromFab) focusedFieldBounds()?.let(pill::keepAbove)
+        } else {
+            caption.show(settled, tentative, focusedFieldBounds(), pillShown = !takeFromFab)
+        }
+    }
+
+    /** Types the words of the take that begins into the field itself, where Android and the field allow it. */
+    private fun typeLive(): LiveTyping? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || insertionMode != InsertionMode.TEXT_FIELD) return null
+        if (focusedNode?.isPassword == true) return null
+        var mine: LiveTyping? = null
+        mine =
+            LiveTyping(typingWorker, {
+                inputMethod
+                    ?.takeUnless { InputTypes.isPassword(it.currentInputEditorInfo?.inputType ?: 0) }
+                    ?.currentInputConnection
+            }) {
+                // The words go on above the field.
+                mainHandler.post { if (recording && liveTyping === mine) showLive(heardSettled, heardTentative) }
+            }
+        return mine
+    }
+
+    private fun dropLive() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) liveTyping?.withdraw()
+        liveTyping = null
+        audioRecorder.onAudio = null
+        liveTake?.cancel()
+        liveTake = null
+        caption.hide()
     }
 
     /** The app and the lock the recording began with, and how many checks in a row found it left. */
@@ -1004,6 +1114,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         recording = false
         volumeKeyHandsFree = false
         audioRecorder.cancel()
+        dropLive()
         overlay.setIdle()
         pill.hide()
         buzz()
@@ -1027,6 +1138,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         if (takeFromFab) pill.hide() else pill.showProcessing()
         buzz()
 
+        val live = liveTake
+        liveTake = null
+        val typing = liveTyping
+        liveTyping = null
+        caption.hide()
         recordingJob?.cancel()
 
         recordingJob =
@@ -1041,6 +1157,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                         audio.size <
                         AudioRecorder.SAMPLE_RATE / 5
                     ) {
+                        live?.cancel()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) typing?.withdraw()
                         // A quick tap is not a mistake worth a message: just go back to idle.
                         withContext(Dispatchers.Main) {
                             keepTakeBefore()
@@ -1050,11 +1168,21 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                         return@launch
                     }
 
-                    val heard = Dashes.removed(recognizer.transcribe(audio))
+                    val heard = Dashes.removed(
+                            live?.let { take ->
+                                // Should TinyASR fail, GigaAM still has the whole recording.
+                                runCatching { take.finish() }
+                                    .onFailure { if (!modelManager.isInstalled()) throw it }
+                                    .getOrNull()
+                            } ?: recognizer.transcribe(audio),
+                        )
+                    // The Brain may take seconds: meanwhile the field shows all that was said.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) typing?.show(heard.trim(), "")
                     // "Э-э" and "м-м" go before anything else looks at the text.
                     val recognized = if (dropHesitations) Hesitations.removed(heard) else heard
                     // "Писарь, отмена" at the end: nothing goes in (#19 on macOS, the same on the phone).
                     if (Brain.cancelledBody(recognized) != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) typing?.withdraw()
                         withContext(Dispatchers.Main) {
                             keepTakeBefore()
                             pill.hide()
@@ -1075,6 +1203,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                             ?.let { if (noFinalPeriod) SimpleSyntax.withoutFinalPeriod(it) else it }
                             ?.takeIf { it != text }
                     val brainFailure = brained.failure
+                    val typedLive = typing?.let { inserter.settleLive(it, focusedNode, text) }
 
                     withContext(
                         Dispatchers.Main,
@@ -1100,7 +1229,12 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                                 }
 
                                 InsertionMode.TEXT_FIELD -> {
-                                    insertion = inserter.insertIntoFocusedField(focusedNode, text, allowPaste = !noClipboard)
+                                    insertion =
+                                        if (typedLive != null) {
+                                            typedLive.insertion
+                                        } else {
+                                            inserter.insertIntoFocusedField(focusedNode, text, allowPaste = !noClipboard)
+                                        }
                                     inserted = insertion != null
 
                                     if (!inserted) {
@@ -1705,6 +1839,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         cancelVolumeKeyGesture()
         recording = false
         audioRecorder.cancel()
+        dropLive()
         overlay.setIdle()
         pill.hide()
     }
@@ -1717,6 +1852,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         recording = false
 
         audioRecorder.cancel()
+        dropLive()
+        tiny.close()
+        typingWorker.shutdown()
 
         recordingJob?.cancel()
 
@@ -1740,7 +1878,11 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         mainHandler.post { pill.showMessage(text, focusedFieldBounds(), millis) }
     }
 
+    /** The field, with the strip of buttons by it: messages go clear of both. */
     private fun focusedFieldBounds(): Rect? =
+        fieldBounds()?.also { field -> overlay.stripBounds?.takeUnless { overlay.choicesSample }?.let(field::union) }
+
+    private fun fieldBounds(): Rect? =
         focusedNode?.let { node ->
             try {
                 // The node keeps the size it had when it was found; a field grows as text goes in.
@@ -1926,6 +2068,15 @@ class GigaPisarAccessibilityService : AccessibilityService() {
     }
 
     /** The message was sent by the app's own button: the field is empty, the take is gone. */
+    private val followFieldRunnable = Runnable { overlay.followField() }
+
+    /** The strip is in the way once the person types on: it goes. Our own changes to the field do not count. */
+    private fun dropStripOnTyping(event: AccessibilityEvent) {
+        if (!takeChoices.fold || overlay.stripBounds == null || overlay.choicesSample || brainJob?.isActive == true) return
+        if (event.packageName?.toString() != takePackage) return
+        if (SystemClock.uptimeMillis() - overlay.choicesChangedAt > STRIP_OWN_CHANGE_MS) hideTakeChoices()
+    }
+
     private fun dropChoicesOfSentTake() {
         if (!overlay.choicesShown || overlay.choicesSample || brainJob?.isActive == true) return
         val take = lastTake ?: return
@@ -1971,8 +2122,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         val brain = (take != null || sample) && brainTarget(brainSettings) != null
         val wentInAs = take?.lowerLabel?.takeIf { take.steps.any { step -> step.choiceId == CHOICE_AUTO } }
         val list = mutableListOf<TakeChoicesView.Choice>()
-        // A selection is edited in place, never sent from here.
-        val send = choices.send && take?.selection != true
+        // A selection is edited in place, never sent from here. The plate by the field has the
+        // app's own "Send" right next to it.
+        val send = choices.send && !choices.strip && take?.selection != true
         if (send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
         if (brain && choices.tidy && wentInAs != R.string.brain_swapped_tidy) {
             list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
@@ -2035,7 +2187,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     private fun scheduleChoicesHide() {
         mainHandler.removeCallbacks(hideChoicesRunnable)
-        mainHandler.postDelayed(hideChoicesRunnable, TAKE_CHOICES_MS)
+        if (takeChoices.fold) mainHandler.postDelayed(hideChoicesRunnable, TAKE_CHOICES_MS)
     }
 
     private fun hideTakeChoices() {
@@ -2257,6 +2409,9 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         /** The buttons after a dictation stay this long after the last tap on them. */
         private const val TAKE_CHOICES_MS = 10_000L
+        private const val STRIP_FOLLOW_MS = 120L
+        private const val STRIP_SETTLE_MS = 450L
+        private const val STRIP_OWN_CHANGE_MS = 1200L
         private const val CHOICE_SEND = "send"
         private const val CHOICE_TIDY = "tidy"
         private const val CHOICE_CUSTOM = "custom:"

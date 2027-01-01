@@ -47,11 +47,15 @@ import ru.gigapisar.settings.InsertionMode
 import ru.gigapisar.settings.SettingsRepository
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import ru.gigapisar.model.ModelDownload
+import ru.gigapisar.model.ModelManager
 import ru.gigapisar.update.Updates
 
 private const val SITE_URL = "https://gigapisar.github.io"
 private const val SOURCE_URL = "https://github.com/moznoazachem/giga-pisar-android"
+private const val LICENSES_URL = "$SOURCE_URL/blob/main/THIRD_PARTY.md"
 private const val DOWNLOAD_URL = "https://github.com/moznoazachem/giga-pisar-android/releases/latest"
 
 /** The settings as one list in the style of the system Settings app. */
@@ -128,6 +132,22 @@ internal fun SettingsList(
                 Spacer(modifier = Modifier.height(8.dp))
                 Group {
                     // Headings that open their pages: the switches are inside, one tap fewer here.
+                    row {
+                        val tiny = rememberTinyInUse()
+                        val newModel = remember { ru.gigapisar.model.ModelManager(context) }.isNewInstalled()
+                        OneRow(
+                            title = stringResource(R.string.section_recognition),
+                            // Empty until the setting is read, so the other model does not flash by.
+                            subtitle =
+                                when (tiny) {
+                                    null -> ""
+                                    true -> stringResource(R.string.tiny_asr)
+                                    false -> stringResource(if (newModel) R.string.model_name else R.string.model_name_old)
+                                },
+                            modifier = Modifier.clickable { onOpen(SettingsPage.SPEECH) },
+                            trailing = { OneChevron() },
+                        )
+                    }
                     row {
                         OneRow(
                             title = stringResource(R.string.floating_button),
@@ -258,6 +278,26 @@ internal fun SettingsList(
                 }
             }
 
+            // One model of the two works at any time, so it is a choice and not a switch.
+            SettingsPage.SPEECH -> {
+                val scope = rememberCoroutineScope()
+                val tiny = rememberTinyInUse()
+                val newModel = remember { ru.gigapisar.model.ModelManager(context) }.isNewInstalled()
+                val gigaName = if (newModel) R.string.model_name else R.string.model_name_old
+                val gigaHint = if (newModel) R.string.model_installed_hint else R.string.model_old_hint
+                SectionTitle(R.string.speech_model)
+                if (ru.gigapisar.speech.TinyAsr.supported) {
+                    Group(note = stringResource(R.string.speech_model_note)) {
+                        radio(gigaName, gigaHint, tiny == false) {
+                            scope.launch { SettingsRepository.setTinyAsr(context, false) }
+                        }
+                        row { TinyAsrRow(inUse = tiny == true) }
+                    }
+                } else {
+                    Group { row { OneRow(title = stringResource(gigaName), subtitle = stringResource(gigaHint)) } }
+                }
+            }
+
             SettingsPage.ABOUT -> {
                 val play = remember { if (BuildConfig.SELF_UPDATE) Updates.playStoreIntent(context) else null }
                 Group {
@@ -265,6 +305,9 @@ internal fun SettingsList(
                     link(R.string.about_site, SITE_URL.removePrefix("https://")) { openUrl(context, SITE_URL) }
                     link(R.string.about_source, context.getString(R.string.about_source_hint)) {
                         openUrl(context, SOURCE_URL)
+                    }
+                    link(R.string.about_licenses, context.getString(R.string.about_licenses_hint)) {
+                        openUrl(context, LICENSES_URL)
                     }
                     link(R.string.about_share, null) { share(context) }
                     if (play != null) {
@@ -277,16 +320,6 @@ internal fun SettingsList(
                         }
                     }
                 }
-                SectionTitle(R.string.section_recognition)
-                Group {
-                    row {
-                        val newModel = remember { ru.gigapisar.model.ModelManager(context) }.isNewInstalled()
-                        OneRow(
-                            title = stringResource(if (newModel) R.string.model_name else R.string.model_name_old),
-                            subtitle = stringResource(if (newModel) R.string.model_installed_hint else R.string.model_old_hint),
-                        )
-                    }
-                }
                 SectionTitle(R.string.section_permissions)
                 Group(build = permissionRows)
             }
@@ -294,8 +327,47 @@ internal fun SettingsList(
     }
 }
 
+/** TinyASR is picked and its files are on the phone; null until the setting is read. */
+@Composable
+private fun rememberTinyInUse(): Boolean? {
+    val context = LocalContext.current
+    val manager = remember { ModelManager(context) }
+    return remember {
+        SettingsRepository.tinyAsr(context).combine(ModelDownload.tinyState) { picked, _ -> picked && manager.isTinyInstalled() }
+    }.collectAsState(initial = null).value
+}
+
+/** The choice of TinyASR: the first tap downloads it, and GigaAM works until it is here. */
+@Composable
+private fun TinyAsrRow(inUse: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by ModelDownload.tinyState.collectAsState()
+    val manager = remember { ModelManager(context) }
+    val about = stringResource(R.string.tiny_asr_hint)
+    val subtitle =
+        when (val s = state) {
+            is ModelDownload.State.Running -> about + "\n" + stringResource(R.string.downloading_model, s.percent)
+            is ModelDownload.State.Failed -> about + "\n" + stringResource(R.string.download_error, s.reason)
+            else -> about
+        }
+    OneRow(
+        title = stringResource(R.string.tiny_asr),
+        subtitle = subtitle,
+        modifier =
+            Modifier.selectable(selected = inUse, role = Role.RadioButton) {
+                if (manager.isTinyInstalled()) {
+                    scope.launch { SettingsRepository.setTinyAsr(context, true) }
+                } else {
+                    ModelDownload.startTiny(context)
+                }
+            },
+        trailing = { RadioButton(selected = inUse, onClick = null) },
+    )
+}
+
 /** The pages of the settings: the short main list and what its rows open. */
-internal enum class SettingsPage { MAIN, BUTTON, KEYS, KEY_DOWN, KEY_UP, FAB_TEXT, TEXT, ABOUT }
+internal enum class SettingsPage { MAIN, BUTTON, KEYS, KEY_DOWN, KEY_UP, FAB_TEXT, SPEECH, TEXT, ABOUT }
 
 /**
  * A row that does two things, as Wi-Fi does in the phone's settings: a tap on the switch turns
@@ -557,7 +629,8 @@ private fun TakeChoicesGroups() {
         save(change(base).copy(enabled = true))
     }
     SectionTitle(R.string.take_choices)
-    Group(note = stringResource(R.string.take_choices_hint) + "\n\n" + stringResource(R.string.take_choices_brain_note)) {
+    Group(note = stringResource(if (now.strip) R.string.take_choices_strip_note else R.string.take_choices_hint) + "\n\n" +
+                stringResource(if (now.strip) R.string.take_choices_strip_brain_note else R.string.take_choices_brain_note)) {
         fun choice(
             title: Int,
             subtitle: Int?,
@@ -570,7 +643,8 @@ private fun TakeChoicesGroups() {
                 trailing = { OneSwitchTarget(checked, onChange = onChange) },
             )
         }
-        choice(R.string.take_choice_send, null, all && now.send) { on -> turn(on) { it.copy(send = on) } }
+        // The plate stands by the app's own "Send" and has none.
+        if (!now.strip) choice(R.string.take_choice_send, null, all && now.send) { on -> turn(on) { it.copy(send = on) } }
         // A tap on the name opens the Brain's instruction for the button, to read and to change.
         fun withPrompt(
             title: Int,
@@ -601,8 +675,18 @@ private fun TakeChoicesGroups() {
         }
     }
     if (all) {
+        SectionTitle(R.string.take_choices_place)
+        Group {
+            radio(R.string.take_choices_strip, R.string.take_choices_strip_hint, now.strip) { save(now.copy(strip = true)) }
+            radio(R.string.take_choices_column, R.string.take_choices_column_hint, !now.strip) { save(now.copy(strip = false)) }
+        }
         Spacer(modifier = Modifier.height(8.dp))
-        Group { row { ChoicesSizeRow(scale = now.scale, onScale = { save(now.copy(scale = it)) }) } }
+        Group {
+            switch(R.string.take_choices_auto, R.string.take_choices_auto_hint, now.fold) { on ->
+                scope.launch { SettingsRepository.setTakeChoicesFold(context, on) }
+            }
+            row { ChoicesSizeRow(scale = now.scale, onScale = { save(now.copy(scale = it)) }) }
+        }
     }
     if (pickingLanguage) {
         TranslateLanguageDialog(
