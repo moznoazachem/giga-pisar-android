@@ -54,6 +54,12 @@ class TinyAsr(
         }
     }
 
+    /** The service stops: frees the memory and the thread. */
+    fun shutdown() {
+        close()
+        worker.shutdown()
+    }
+
     /** A take begins; one left open before it is thrown away. */
     fun begin(onText: (settled: String, tentative: String) -> Unit): Take = Take(onText)
 
@@ -91,7 +97,13 @@ class TinyAsr(
             val samples = FloatArray(count / 2) { i -> ((pcm[2 * i].toInt() and 0xFF) or (pcm[2 * i + 1].toInt() shl 8)) / 32768f }
             worker.execute {
                 if (session == 0L) return@execute
-                push(samples)
+                try {
+                    push(samples)
+                } catch (error: Throwable) {
+                    failure = error
+                    end()
+                    return@execute
+                }
                 val now = "$settled|$tentative"
                 if (now != shown) {
                     shown = now
@@ -106,7 +118,8 @@ class TinyAsr(
                 worker.submit(
                     Callable {
                         failure?.let { throw it }
-                        if (session == 0L) return@Callable ""
+                        // Closed under the take (the model was switched): the caller has the recording and another model.
+                        check(session != 0L) { "TinyASR take was closed" }
                         take(nativeFinish(session))
                         end()
                         settled.toString().trim()

@@ -54,6 +54,12 @@ class ModelManager(
             false
         }
 
+    /** What a download cut short by the system left behind. */
+    fun clearTinyLeftovers() {
+        file("tiny.tar.gz.part").delete()
+        ModelConfig.TINY_FILES.keys.forEach { file("$it.part").delete() }
+    }
+
     /** Downloads TinyASR next to GigaAM, which is not touched. */
     suspend fun downloadTiny(onProgress: suspend (Int) -> Unit) {
         withContext(Dispatchers.IO) {
@@ -70,8 +76,7 @@ class ModelManager(
                 unpack(archive, ModelConfig.TINY_FILES)
                 install(ModelConfig.TINY_FILES, ModelConfig.TINY_READY_FILE_NAME)
             } finally {
-                archive.delete()
-                ModelConfig.TINY_FILES.keys.forEach { file("$it.part").delete() }
+                clearTinyLeftovers()
             }
         }
     }

@@ -123,7 +123,8 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** TinyASR is chosen and downloaded; [liveTake] is the recording it is hearing now. */
     private var tinyOn = false
-    private val tiny by lazy { TinyAsr(this) }
+    private val tinyHolder = lazy { TinyAsr(this) }
+    private val tiny by tinyHolder
     private var liveTake: TinyAsr.Take? = null
     private val caption by lazy { LiveCaption(this) }
     private val typingWorker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "LiveTyping") }
@@ -209,7 +210,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         // Shared with the speech Pisar lends to our other apps: one loaded model in the process.
         modelManager = SharedSpeech.manager(this)
         recognizer = SharedSpeech.recognizer(this)
-        SharedSpeech.serviceAlive = true
+        SharedSpeech.keepForService(true)
 
         inserter =
             TextInserter(this)
@@ -334,10 +335,10 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 .takeChoices(this@GigaPisarAccessibilityService)
                 .collectLatest { choices ->
                     takeChoices = choices
-                    if (!choices.fold) mainHandler.removeCallbacks(hideChoicesRunnable)
+                    if (!choicesFold()) mainHandler.removeCallbacks(hideChoicesRunnable)
                     if (FabPreview.choicesScale.value == null) overlay.choicesScale = choices.scale
-                    if (overlay.choicesInStrip != choices.strip) hideTakeChoices()
-                    overlay.choicesInStrip = choices.strip
+                    if (overlay.choicesInStrip != choicesInStrip()) hideTakeChoices()
+                    overlay.choicesInStrip = choicesInStrip()
                     overlay.stripField = ::fieldBounds
                     overlay.stripSelection = { lastTake?.selection == true }
                     if (!choices.enabled) hideTakeChoices()
@@ -355,6 +356,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                     } else {
                         hideTakeChoices()
                         sampleChoices = takeChoiceList(null, sample = true)
+                        overlay.choicesInStrip = choicesInStrip()
                         overlay.showChoices(sampleChoices, onPick = {}, onOutside = {}, sample = true)
                     }
                 } else if (overlay.choicesSample) {
@@ -392,6 +394,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                 .collectLatest { enabled ->
                     if (enabled == tinyOn) return@collectLatest
                     tinyOn = enabled
+                    SharedSpeech.keepForService(!enabled)
                     // One model in memory at a time. A guest app's take loads GigaAM again by itself.
                     if (enabled) {
                         tiny.prepare()
@@ -1174,7 +1177,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
                                 runCatching { take.finish() }
                                     .onFailure { if (!modelManager.isInstalled()) throw it }
                                     .getOrNull()
-                            } ?: recognizer.transcribe(audio),
+                            } ?: recognizer.transcribe(audio).also { SharedSpeech.scheduleCloseIfUnused() },
                         )
                     // The Brain may take seconds: meanwhile the field shows all that was said.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) typing?.show(heard.trim(), "")
@@ -1853,7 +1856,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
         audioRecorder.cancel()
         dropLive()
-        tiny.close()
+        if (tinyHolder.isInitialized()) tiny.shutdown()
         typingWorker.shutdown()
 
         recordingJob?.cancel()
@@ -2072,7 +2075,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     /** The strip is in the way once the person types on: it goes. Our own changes to the field do not count. */
     private fun dropStripOnTyping(event: AccessibilityEvent) {
-        if (!takeChoices.fold || overlay.stripBounds == null || overlay.choicesSample || brainJob?.isActive == true) return
+        if (!choicesFold() || overlay.stripBounds == null || overlay.choicesSample || brainJob?.isActive == true) return
         if (event.packageName?.toString() != takePackage) return
         if (SystemClock.uptimeMillis() - overlay.choicesChangedAt > STRIP_OWN_CHANGE_MS) hideTakeChoices()
     }
@@ -2097,10 +2100,16 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         insertion != null && takeFromFab && focusedNode?.isPassword != true &&
             takeChoices.enabled && insertionMode == InsertionMode.TEXT_FIELD
 
+    /** Every button of the plate is the Brain's; without it there is the column with "Send", as before the plate. */
+    private fun choicesInStrip(): Boolean = takeChoices.strip && brainTarget(brainSettings) != null
+
+    private fun choicesFold(): Boolean = if (takeChoices.foldChosen) takeChoices.fold else !choicesInStrip()
+
     private fun showTakeChoices() {
         if (!takeChoices.enabled || insertionMode != InsertionMode.TEXT_FIELD) return
         val list = takeChoiceList(lastTake)
         if (list.isEmpty()) return
+        overlay.choicesInStrip = choicesInStrip()
         choicesFolded = false
         // A touch that misses the column leaves it be: it goes with a pick, a new take or the timer.
         overlay.showChoices(list, ::takeChoicePicked, onOutside = {}, onMoved = ::scheduleChoicesHide)
@@ -2124,7 +2133,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
         val list = mutableListOf<TakeChoicesView.Choice>()
         // A selection is edited in place, never sent from here. The plate by the field has the
         // app's own "Send" right next to it.
-        val send = choices.send && !choices.strip && take?.selection != true
+        val send = choices.send && !choicesInStrip() && take?.selection != true
         if (send) list += TakeChoicesView.Choice(CHOICE_SEND, ui().getString(R.string.take_choice_send), R.drawable.ic_choice_send, true)
         if (brain && choices.tidy && wentInAs != R.string.brain_swapped_tidy) {
             list += TakeChoicesView.Choice(CHOICE_TIDY, ui().getString(R.string.brain_style_tidy), R.drawable.ic_choice_tidy, false)
@@ -2187,7 +2196,7 @@ class GigaPisarAccessibilityService : AccessibilityService() {
 
     private fun scheduleChoicesHide() {
         mainHandler.removeCallbacks(hideChoicesRunnable)
-        if (takeChoices.fold) mainHandler.postDelayed(hideChoicesRunnable, TAKE_CHOICES_MS)
+        if (choicesFold()) mainHandler.postDelayed(hideChoicesRunnable, TAKE_CHOICES_MS)
     }
 
     private fun hideTakeChoices() {

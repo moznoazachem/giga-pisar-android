@@ -5,6 +5,7 @@ import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.view.inputmethod.SurroundingText
 import androidx.annotation.RequiresApi
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
@@ -31,6 +32,19 @@ data class DraftEdit(
             return DraftEdit(keep, old.length - keep)
         }
     }
+}
+
+/** Where [draft] stands in [text]: once, as whole words, long enough not to be someone's own word; or -1. */
+internal fun draftAt(
+    text: String,
+    draft: String,
+): Int {
+    if (draft.length < 8) return -1
+    val at = text.indexOf(draft)
+    if (at < 0 || text.lastIndexOf(draft) != at) return -1
+    val left = text.getOrNull(at - 1)
+    val right = text.getOrNull(at + draft.length)
+    return if (left?.isLetterOrDigit() == true || right?.isLetterOrDigit() == true) -1 else at
 }
 
 /**
@@ -152,6 +166,15 @@ class LiveTyping(
         return true
     }
 
+    /** A busy app may not answer once; that alone does not mean the draft is gone. */
+    private fun surrounding(field: InputMethod.AccessibilityInputConnection): SurroundingText? {
+        for (attempt in 1 until TRIES) {
+            field.getSurroundingText(typed.length, 0, 0)?.let { return it }
+            Thread.sleep(RETRY_MS)
+        }
+        return field.getSurroundingText(typed.length, 0, 0)
+    }
+
     private fun apply(
         field: InputMethod.AccessibilityInputConnection,
         text: String,
@@ -164,7 +187,7 @@ class LiveTyping(
         // Where the cursor is, counted from the start of the field; -1 when the app does not say.
         var cursor = -1
         if (typed.isNotEmpty()) {
-            val around = field.getSurroundingText(typed.length, 0, 0) ?: return false
+            val around = surrounding(field) ?: return false
             if (around.selectionStart != around.selectionEnd) return false
             if (around.text.take(around.selectionStart.coerceIn(0, around.text.length)).toString() != typed) return false
             if (around.offset >= 0) cursor = around.offset + around.selectionStart
@@ -190,11 +213,14 @@ class LiveTyping(
         if (tail.isNotEmpty()) field.commitText(tail, 1, null)
         typed = whole
         solid = dark
+        // All the words were taken back: the next ones look at the field anew.
+        if (typed.isEmpty()) started = false
         return true
     }
 
     private companion object {
         const val TRIES = 5
+        const val RETRY_MS = 60L
 
         /** Readable on both a white and a dark field. */
         const val GREY = 0xFF8A8D94.toInt()

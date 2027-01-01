@@ -17,9 +17,15 @@ object SharedSpeech {
     private var recognizer: GigaAmOnnxRecognizer? = null
     private val idle by lazy { Handler(HandlerThread("shared-speech-idle").apply { start() }.looper) }
 
-    /** The dictation service is running: the model stays loaded for it. */
+    /** The dictation service runs on this model: it stays loaded for it. False with TinyASR chosen. */
     @Volatile
     var serviceAlive = false
+        private set
+
+    fun keepForService(keep: Boolean) {
+        serviceAlive = keep
+        if (!keep) scheduleClose()
+    }
 
     @Synchronized
     fun manager(context: Context): ModelManager = manager ?: ModelManager(context.applicationContext).also { manager = it }
@@ -57,6 +63,10 @@ object SharedSpeech {
             runCatching { recognizer(context).prepare() }
             if (!serviceAlive) scheduleClose()
         }
+    }
+
+    fun scheduleCloseIfUnused() {
+        if (!serviceAlive) scheduleClose()
     }
 
     private fun scheduleClose() {

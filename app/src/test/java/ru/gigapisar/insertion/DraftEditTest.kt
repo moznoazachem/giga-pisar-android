@@ -20,3 +20,13 @@ class DraftEditTest {
     @Test
     fun `taking the draft back deletes all of it`() = assertEquals(DraftEdit(0, 6), DraftEdit.between("привет", 6, "", 0))
 }
+
+class DraftAtTest {
+    @org.junit.Test
+    fun `a moved draft is found once and as whole words`() {
+        org.junit.Assert.assertEquals(4, draftAt("Ну, приедем завтра вечером", "приедем завтра"))
+        org.junit.Assert.assertEquals(-1, draftAt("Привет, как дела", "При"))
+        org.junit.Assert.assertEquals(-1, draftAt("приедем завтраком", "приедем завтра"))
+        org.junit.Assert.assertEquals(-1, draftAt("приедем завтра, приедем завтра", "приедем завтра"))
+    }
+}

@@ -299,6 +299,8 @@ object SettingsRepository {
         val strip: Boolean = true,
         /** They fold after a while and leave when the person types; otherwise they stay for the take. */
         val fold: Boolean = true,
+        /** [fold] was set by hand and is not just the default of the plate or the column. */
+        val foldChosen: Boolean = false,
     )
 
     const val CHOICES_SCALE_MIN = 0.8f
@@ -350,6 +352,7 @@ object SettingsRepository {
                 strip = preferences[takeChoicesStripKey] ?: true,
                 // The plate is folded by hand unless asked otherwise; the column covers more and goes by itself.
                 fold = preferences[takeChoicesFoldKey] ?: !(preferences[takeChoicesStripKey] ?: true),
+                foldChosen = preferences[takeChoicesFoldKey] != null,
                 scale = (preferences[takeChoicesScaleKey] ?: 1f).coerceIn(CHOICES_SCALE_MIN, CHOICES_SCALE_MAX),
             )
         }

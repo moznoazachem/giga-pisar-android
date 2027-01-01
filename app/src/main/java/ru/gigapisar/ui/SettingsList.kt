@@ -289,6 +289,7 @@ internal fun SettingsList(
                 if (ru.gigapisar.speech.TinyAsr.supported) {
                     Group(note = stringResource(R.string.speech_model_note)) {
                         radio(gigaName, gigaHint, tiny == false) {
+                            ModelDownload.keepGigaAm()
                             scope.launch { SettingsRepository.setTinyAsr(context, false) }
                         }
                         row { TinyAsrRow(inUse = tiny == true) }

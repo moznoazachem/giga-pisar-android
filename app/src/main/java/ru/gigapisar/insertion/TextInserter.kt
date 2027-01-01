@@ -111,11 +111,11 @@ class TextInserter(
         if (end is LiveTyping.End.Moved) {
             // The person typed or moved the cursor meanwhile: one clear match is still ours to change.
             // Never inserted anew: the draft is in the field, or was already sent.
-            val at = if (plain && node.refresh()) fieldText(node).indexOf(end.typed) else -1
+            val same = fallbackNode == null || node == fallbackNode
+            val at = if (plain && same && node.refresh()) draftAt(fieldText(node), end.typed) else -1
             if (at < 0) return Live(null)
             val insertion = Insertion(node, at)
-            val unique = fieldText(node).lastIndexOf(end.typed) == at
-            return Live(insertion.takeIf { unique && replaceInserted(it, end.typed, text) })
+            return Live(insertion.takeIf { replaceInserted(it, end.typed, text) })
         }
         if (plain && text.isNotEmpty()) {
             // The app may show the change a moment later.
