@@ -1,11 +1,11 @@
 {
-  "version": "0.2.21",
-  "versionCode": 93,
-  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.21/GigaPisar.apk",
-  "sha256": "7c515acec258435fdf08ec0d4746541b01b0255106202bfcb7295d2bedd710b3",
-  "size": 58356000,
+  "version": "0.2.22",
+  "versionCode": 98,
+  "url": "https://github.com/moznoazachem/giga-pisar-android/releases/download/v0.2.22/GigaPisar.apk",
+  "sha256": "66e40f80b5c1c048e9789f1c945a201597e2ed7a9238605e8dfdf50a3dcfe84c",
+  "size": 60021756,
   "notes": {
-    "ru": "Мозг правит выделенное: выделите текст в обычном поле, и рядом появятся «Причесать», «Сократить», «Перевести». Изменится только выделенное, «Отменить» вернёт как было. Нужны включённые «Кнопки после диктовки» и Мозг. Кнопки после диктовки можно свернуть сразу: для этого появилась кнопка со стрелкой. Кнопки громкости снова начинают запись, когда включена программа чтения с экрана Jieshuo. Писарь работает вместе с Valet, нашим голосовым помощником: модель речи на телефоне одна на двоих, второй раз её скачивать не нужно. Ключ Мозга Valet берёт только по вашему нажатию. Другим приложениям Писарь ни речь, ни ключи не отдаёт.",
-    "en": "The Brain edits a selection: select text in an ordinary field, and Tidy up, Shorten and Translate appear next to it. Only the selection changes, Undo brings it back. \"Buttons after a dictation\" and the Brain have to be on. The buttons after a dictation can be folded at once with a new arrow button. The volume keys start a recording again when the Jieshuo screen reader is on. Pisar works together with Valet, our voice assistant: one speech model on the phone serves both, with no second download. Valet takes a Brain key only when you tap to allow it. Pisar gives neither speech nor keys to other apps."
+    "ru": "Новая модель распознавания на выбор: TinyASR от Telegram. Слова появляются прямо в поле, пока вы говорите (на Android 13 и новее). Включается в настройках, раздел «Распознавание речи», скачается 35 МБ. TinyASR ошибается чаще, чем GigaAM v4, особенно в английских словах, поэтому основной остаётся GigaAM. Переключаться можно в любой момент. Кнопки после диктовки теперь стоят плашкой над полем ввода: «Причесать», «Сократить», «Перевести». Её можно перетащить пальцем и свернуть в кружок стрелкой. Прежний столбик у плавающей кнопки остался в настройках. Можно выбрать, сворачиваются ли эти кнопки сами через 10 секунд. Если вы пробовали тестовую сборку с TinyASR, скачайте модель один раз заново в разделе «Распознавание речи».",
+    "en": "A new speech model to choose: TinyASR by Telegram. The words appear right in the field while you speak (Android 13 and newer). Turn it on in Settings, Speech recognition, a 35 MB download. TinyASR makes more mistakes than GigaAM v4, mostly in English words, so GigaAM stays the default. You can switch at any time. The buttons after a dictation now sit on a plate above the text field: Tidy up, Shorten, Translate. Drag it with a finger or fold it into a circle with the arrow. The former column next to the floating button is still there in Settings. You can choose whether these buttons fold by themselves after 10 seconds. If you tried a test build with TinyASR, download the model once more in Speech recognition."
   }
 }
