@@ -18,8 +18,8 @@
     <string name="service_enabled">On</string>
     <string name="service_disabled">Off, tap to turn on</string>
 
-    <string name="model_name">GigaAM v4 model</string>
-    <string name="model_name_old">GigaAM v3 model</string>
+    <string name="model_name">GigaAM v4</string>
+    <string name="model_name_old">GigaAM v3</string>
     <string name="model_new_title">A new speech model is out</string>
     <string name="model_new_text">GigaAM v4 understands English speech on par with large modern models and gets English words inside Russian speech right. Russian is more accurate too, slang and work terms most of all.\n\nThe download is 164 MB, better over Wi-Fi. While it downloads, Pisar works as before.</string>
     <string name="model_old_hint">Installed, 225 MB. The new model is waiting on the main screen</string>
@@ -134,7 +134,7 @@
     <string name="settings_keys_summary">Which key records, which one edits</string>
     <string name="settings_text">Text</string>
     <string name="settings_text_summary">Period, capital letter, “uh”, where the text goes</string>
-    <string name="settings_about_summary">Language, site, speech model</string>
+    <string name="settings_about_summary">Language, site, permissions</string>
     <string name="fab_gestures">Button gestures</string>
     <string name="fab_gestures_hint">Up to the lock: hands-free. Sideways: cancel</string>
 
@@ -143,13 +143,19 @@
     <string name="mode_clipboard_hint">You paste it yourself with a long press</string>
 
     <string name="section_permissions">Permissions</string>
-    <string name="section_recognition">Recognition</string>
-    <string name="model_installed_hint">Installed, 253 MB. Works offline</string>
+    <string name="tiny_asr">TinyASR by Telegram</string>
+    <string name="tiny_asr_hint">A model by Telegram. Words show up while you speak, but with more mistakes, mostly in English words. 35 MB</string>
+    <string name="speech_model">Model</string>
+    <string name="speech_model_note">Only the model picked here is used. GigaAM stays on the phone either way and steps in if TinyASR fails.</string>
+    <string name="section_recognition">Speech recognition</string>
+    <string name="model_installed_hint">More accurate. The text appears after you let go. 253 MB</string>
 
     <string name="section_about">About</string>
     <string name="about_site">Website</string>
     <string name="about_source">Source code</string>
     <string name="about_source_hint">GitHub</string>
+    <string name="about_licenses">Licenses</string>
+    <string name="about_licenses_hint">Speech recognition: GigaAM, TinyASR by Telegram, Silero VAD</string>
     <string name="about_share">Tell a friend</string>
     <string name="about_play">Pisar is on Google Play</string>
     <string name="about_play_hint">Install it from there once, and updates will come by themselves</string>
@@ -299,6 +305,15 @@
     <string name="brain_about_example_title">Example</string>
     <string name="take_choice_send">Send</string>
     <string name="take_choices">Buttons after a dictation</string>
+    <string name="take_choices_place">Where the buttons go</string>
+    <string name="take_choices_strip">On a plate by the text field</string>
+    <string name="take_choices_strip_hint">Words on glass in one line above the field. The plate can be dragged with a finger</string>
+    <string name="take_choices_column">In a column by the floating button</string>
+    <string name="take_choices_column_hint">The column can be dragged with a finger</string>
+    <string name="take_choices_auto">Fold after 10 seconds</string>
+    <string name="take_choices_auto_hint">The buttons fold into a small circle by themselves. Switched off, they stay until you send or dictate again, and the arrow puts them away</string>
+    <string name="take_choices_strip_note">The text goes into the field, and Tidy up, Shorten and Translate appear above it. They can be tapped one after another: Shorten after Translate shortens the translation. The arrow on the right folds the plate into a circle, and a tap on the circle brings it back. Select text in a field, and the same buttons edit only the selection</string>
+    <string name="take_choices_strip_brain_note">Tidy up, Shorten, Translate and your own buttons work through the Brain. Without it there is the column with Send by the floating button instead</string>
     <string name="take_choices_size">Size of the buttons after a dictation</string>
     <string name="take_choices_hint">The text goes into the field, and Send, Tidy up, Shorten and Translate appear next to the button. They can be tapped one after another: Shorten after Translate shortens the translation. After 10 seconds without a tap they fold into a small circle with three dots: tap it and they are back. The arrow button folds them at once. Select text in a field, and the same buttons edit only the selection</string>
     <string name="take_choices_fold">Fold the buttons</string>

@@ -25,6 +25,21 @@ object ModelConfig {
             CONFIG_FILE_NAME to 1_786L,
         )
 
+    // TinyASR by Telegram: words show while the person speaks. Downloaded only when picked.
+    const val TINY_ARCHIVE_URL =
+        "https://github.com/moznoazachem/giga-pisar-cli/releases/download/tinyasr-1/tinyasr-en-ru-uk.tar.gz"
+    const val TINY_ARCHIVE_SIZE = 35_316_971L
+    const val TINY_ARCHIVE_SHA256 =
+        "a0a2c25f35d85d44e64eabb96be6195a279be44c2d817b22635deed895410cfc"
+    const val TINY_MODEL_FILE_NAME = "tinyasr_en-ru-uk.tzf"
+    const val TINY_VAD_FILE_NAME = "tinyasr_vad.onnx"
+    const val TINY_READY_FILE_NAME = ".readytiny"
+    val TINY_FILES =
+        mapOf(
+            TINY_MODEL_FILE_NAME to 38_257_705L,
+            TINY_VAD_FILE_NAME to 2_204_103L,
+        )
+
     // GigaAM v3 (CTC), the model before 0.2.18. Never downloaded any more: it keeps
     // dictation working after an update until v4 is on the phone, then it is deleted.
     const val LEGACY_MODEL_FILE_NAME = "v3_e2e_ctc.int8.onnx"

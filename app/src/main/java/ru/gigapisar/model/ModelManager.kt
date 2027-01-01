@@ -45,6 +45,42 @@ class ModelManager(
         return installed
     }
 
+    /** TinyASR is on the phone, whole. */
+    fun isTinyInstalled(): Boolean =
+        try {
+            file(ModelConfig.TINY_READY_FILE_NAME).exists() &&
+                ModelConfig.TINY_FILES.all { (name, size) -> file(name).length() == size }
+        } catch (_: Throwable) {
+            false
+        }
+
+    /** What a download cut short by the system left behind. */
+    fun clearTinyLeftovers() {
+        file("tiny.tar.gz.part").delete()
+        ModelConfig.TINY_FILES.keys.forEach { file("$it.part").delete() }
+    }
+
+    /** Downloads TinyASR next to GigaAM, which is not touched. */
+    suspend fun downloadTiny(onProgress: suspend (Int) -> Unit) {
+        withContext(Dispatchers.IO) {
+            modelDirectory.mkdirs()
+            val archive = file("tiny.tar.gz.part")
+            try {
+                downloadFromMirrors(
+                    urls = listOf(ModelConfig.TINY_ARCHIVE_URL),
+                    destination = archive,
+                    expectedSha256 = ModelConfig.TINY_ARCHIVE_SHA256,
+                    onProgress = onProgress,
+                )
+                require(archive.length() == ModelConfig.TINY_ARCHIVE_SIZE) { "Неверный размер модели: ${archive.length()}" }
+                unpack(archive, ModelConfig.TINY_FILES)
+                install(ModelConfig.TINY_FILES, ModelConfig.TINY_READY_FILE_NAME)
+            } finally {
+                clearTinyLeftovers()
+            }
+        }
+    }
+
     /** The v3 model of the versions before 0.2.18 is still here. */
     fun isLegacyInstalled(): Boolean =
         try {
@@ -79,7 +115,7 @@ class ModelManager(
                 require(archive.length() == ModelConfig.ARCHIVE_SIZE) {
                     "Неверный размер модели: ${archive.length()}"
                 }
-                unpack(archive)
+                unpack(archive, ModelConfig.FILES)
                 archive.delete()
                 ModelConfig.FILES.forEach { (name, size) ->
                     val part = file("$name.part")
@@ -103,20 +139,30 @@ class ModelManager(
      * the model, and the old one goes.
      */
     fun installParts() {
-        ModelConfig.FILES.forEach { (name, size) ->
-            require(file("$name.part").length() == size) { "Неверный размер файла $name" }
-        }
-        file(ModelConfig.READY_FILE_NAME).delete()
-        ModelConfig.FILES.keys.forEach { name -> moveFile(file("$name.part"), file(name)) }
-        file(ModelConfig.READY_FILE_NAME).writeText("ok")
+        install(ModelConfig.FILES, ModelConfig.READY_FILE_NAME)
         newInstalledCached = true
         file(ModelConfig.LEGACY_READY_FILE_NAME).delete()
         legacyModelFile.delete()
         legacyVocabFile.delete()
     }
 
-    /** A plain tar inside gzip: takes the files named in [ModelConfig.FILES], skips the rest. */
-    private suspend fun unpack(archive: File) {
+    private fun install(
+        files: Map<String, Long>,
+        readyName: String,
+    ) {
+        files.forEach { (name, size) ->
+            require(file("$name.part").length() == size) { "Неверный размер файла $name" }
+        }
+        file(readyName).delete()
+        files.keys.forEach { name -> moveFile(file("$name.part"), file(name)) }
+        file(readyName).writeText("ok")
+    }
+
+    /** A plain tar inside gzip: takes the files named in [files], skips the rest. */
+    private suspend fun unpack(
+        archive: File,
+        files: Map<String, Long>,
+    ) {
         java.util.zip.GZIPInputStream(BufferedInputStream(archive.inputStream(), 64 * 1024)).use { input ->
             val header = ByteArray(512)
             val buffer = ByteArray(64 * 1024)
@@ -125,7 +171,7 @@ class ModelManager(
                 val name = String(header, 0, 100, Charsets.UTF_8).substringBefore('\u0000').substringAfterLast('/')
                 val size = String(header, 124, 12, Charsets.US_ASCII).trim { it == ' ' || it == '\u0000' }.toLongOrNull(8) ?: 0L
                 val regular = header[156] == '0'.code.toByte() || header[156] == 0.toByte()
-                val output = if (regular && name in ModelConfig.FILES) FileOutputStream(file("$name.part")) else null
+                val output = if (regular && name in files) FileOutputStream(file("$name.part")) else null
                 try {
                     var left = size
                     while (left > 0) {

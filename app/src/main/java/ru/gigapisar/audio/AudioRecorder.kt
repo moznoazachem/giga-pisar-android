@@ -30,6 +30,10 @@ class AudioRecorder(
         private const val READ_CHUNK_BYTES = SAMPLE_RATE / 50 * 2
     }
 
+    /** Hears the recording as it goes, 20 ms at a time, on the recorder's own thread. Set before [start]. */
+    @Volatile
+    var onAudio: ((ByteArray, Int) -> Unit)? = null
+
     private val lock = Any()
     private val meter = LevelMeter(SAMPLE_RATE)
 
@@ -168,6 +172,7 @@ class AudioRecorder(
                             )
                         }
                         level = meter.levelOf(buffer, count)
+                        onAudio?.invoke(buffer, count)
                     }
 
                     count == AudioRecord.ERROR_DEAD_OBJECT -> {

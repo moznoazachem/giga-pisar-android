@@ -305,6 +305,7 @@ fun MainScreen(activity: ComponentActivity) {
                                         if (keyPageFrom == SettingsPage.BUTTON) R.string.take_text_title else R.string.key_down_title
                                     SettingsPage.KEY_UP -> R.string.key_up_title
                                     SettingsPage.FAB_TEXT -> R.string.take_text_title
+                                    SettingsPage.SPEECH -> R.string.section_recognition
                                     SettingsPage.TEXT -> R.string.settings_text
                                     else -> R.string.section_about
                                 },

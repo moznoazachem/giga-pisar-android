@@ -636,8 +636,40 @@ class OverlayManager(
         measure(android.view.View.MeasureSpec.AT_MOST, maxWidth, maxHeight)
     }
 
+    /** The buttons go in a row by the field, not in a column by the floating button. */
+    var choicesInStrip = true
+
+    /** The field the strip stands by, and whether the buttons are for a selection in it. */
+    var stripField: () -> android.graphics.Rect? = { null }
+    var stripSelection: () -> Boolean = { false }
+
+    private val strip =
+        ChoicesStrip(service, onMoved = { stripMoved?.invoke() }, button = {
+            if (!attached || button.visibility != android.view.View.VISIBLE) {
+                null
+            } else {
+                // The circle as it is at rest, wherever its window is now.
+                val cx = params.x + buttonSize / 2
+                val cy = params.y + buttonSize / 2
+                val r = (RecordingButton.IDLE_RADIUS_DP * scale * density).roundToInt()
+                android.graphics.Rect(cx - r, cy - r, cx + r, cy + r)
+            }
+        })
+
+    private var stripMoved: (() -> Unit)? = null
+
+    val stripBounds: android.graphics.Rect? get() = strip.bounds
+
+    /** When the buttons last changed: the text changes that come with it are not the person's typing. */
+    var choicesChangedAt = 0L
+        private set
+
+    fun followField() {
+        if (strip.shown && !choicesSample) strip.follow(stripField())
+    }
+
     /** Whether the buttons after a dictation are on screen. */
-    val choicesShown: Boolean get() = choices?.parent != null
+    val choicesShown: Boolean get() = choices?.parent != null || strip.shown
 
     /**
      * The buttons after a dictation, in a column above the floating button (below it when the
@@ -653,12 +685,19 @@ class OverlayManager(
     ) {
         hideChoices()
         if (!attached || list.isEmpty()) return
+        choicesChangedAt = android.os.SystemClock.uptimeMillis()
+        if (choicesInStrip) {
+            stripMoved = onMoved
+            strip.show(list, choicesScale, if (sample) null else stripField(), !sample && stripSelection(), sample, onPick)
+            choicesSample = sample && strip.shown
+            return
+        }
         val bounds = getScreenBounds()
         val size = buttonSize
         val centerX = (params.x + size / 2).coerceIn(0, bounds.width)
         val centerY = (params.y + size / 2).coerceIn(0, bounds.height)
         val right = centerX >= bounds.width / 2
-        val view = TakeChoicesView(service, right, onOutside)
+        val view = TakeChoicesView(service, right, onOutside = onOutside)
         fillChoices(view, list, onPick, bounds.width, bounds.height)
         // A few pixels to spare: a window cut to the measured width may still break a label.
         val width = view.measuredWidth + (4 * density).roundToInt()
@@ -740,6 +779,11 @@ class OverlayManager(
      * place: the end by the floating button and the side the buttons line up on stay put.
      */
     fun updateChoices(list: List<TakeChoicesView.Choice>) {
+        choicesChangedAt = android.os.SystemClock.uptimeMillis()
+        if (strip.shown) {
+            strip.update(list, choicesScale)
+            return
+        }
         val view = choices ?: return
         val place = choicesPlace ?: return
         val pick = choicesPick ?: return
@@ -776,9 +820,12 @@ class OverlayManager(
         id: String? = null,
     ) {
         choices?.setBusy(busy, id)
+        strip.setBusy(busy, id)
     }
 
     fun hideChoices() {
+        if (strip.shown) choicesSample = false
+        strip.hide()
         val view = choices ?: return
         choices = null
         choicesSample = false

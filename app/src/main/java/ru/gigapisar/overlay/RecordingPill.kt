@@ -113,6 +113,11 @@ class RecordingPill(
         if (showsAction && anchor != null && !anchor.isEmpty) place(anchor)
     }
 
+    /** The field grew as words went in: the wave keeps above it. */
+    fun keepAbove(anchor: Rect) {
+        if (attached && !touchable && anchor != lastAnchor) place(anchor)
+    }
+
     /** The screen changed under the pill: put it back where it belongs. */
     fun onScreenChanged() {
         if (attached) place(lastAnchor)
