@@ -104,13 +104,13 @@ class TinyAsr(
         ) {
             val samples = FloatArray(count / 2) { i -> ((pcm[2 * i].toInt() and 0xFF) or (pcm[2 * i + 1].toInt() shl 8)) / 32768f }
             later {
-                if (session == 0L) return@execute
+                if (session == 0L) return@later
                 try {
                     push(samples)
                 } catch (error: Throwable) {
                     failure = error
                     end()
-                    return@execute
+                    return@later
                 }
                 val now = "$settled|$tentative"
                 if (now != shown) {

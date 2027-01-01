@@ -89,8 +89,8 @@ class LiveTyping(
     ) {
         if (lost || next.getAndSet(Draft(settled, tentative)) != null) return
         later {
-            val draft = next.getAndSet(null) ?: return@execute
-            if (closed || lost) return@execute
+            val draft = next.getAndSet(null) ?: return@later
+            if (closed || lost) return@later
             val gap = if (draft.settled.isEmpty() || draft.tentative.isEmpty()) "" else " "
             if (!write(draft.settled + gap + draft.tentative, draft.settled.length)) missed()
         }
